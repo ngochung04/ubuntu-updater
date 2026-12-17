@@ -51,6 +51,9 @@ func (s *SelfUpdateSource) Scan(ctx context.Context) ([]model.AppItem, error) {
 	}
 
 	cur := model.NormalizeVersion(s.currentVersion)
+	if cur == "" {
+		cur = "0.1.0"
+	}
 	tag, err := netutil.FetchGitHubLatestTag(ctx, s.noRedirect, s.repo)
 	if err != nil {
 		// Repo has no releases yet or offline: report current version cleanly without noisy errors.

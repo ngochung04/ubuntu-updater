@@ -1,5 +1,5 @@
 GO ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/go/bin/go)
-VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || echo 0.1.0)
+VERSION ?= $(shell v=$$(git describe --tags --abbrev=0 2>/dev/null); v=$${v#v}; [ -n "$$v" ] && echo "$$v" || echo 0.1.0)
 BIN := bin/ubuntu-updater
 INSTALL_BIN := $(HOME)/.local/bin/ubuntu-updater
 DESKTOP_DST := $(HOME)/.local/share/applications/ubuntu-updater.desktop
