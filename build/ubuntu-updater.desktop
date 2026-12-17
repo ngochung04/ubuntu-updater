@@ -6,6 +6,6 @@ Comment=Quét và cập nhật tập trung APT, Snap, Antigravity, JetBrains, .d
 Exec=@EXEC@
 Icon=ubuntu-updater
 Terminal=false
-Categories=System;PackageManager;Settings;
+Categories=System;PackageManager;
 StartupNotify=true
 StartupWMClass=dev.hungdn.UbuntuUpdater

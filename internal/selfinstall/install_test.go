@@ -27,13 +27,13 @@ func TestInstallAndUninstall(t *testing.T) {
 		t.Fatalf("expected executable installed at %s", dstBin)
 	}
 
+	dstIcon := filepath.Join(home, ".local", "share", "icons", "hicolor", "scalable", "apps", "ubuntu-updater.svg")
 	dstDesktop := filepath.Join(home, ".local", "share", "applications", "ubuntu-updater.desktop")
 	deskBytes, err := os.ReadFile(dstDesktop)
-	if err != nil || !strings.Contains(string(deskBytes), "Exec="+dstBin) || !strings.Contains(string(deskBytes), "Icon=ubuntu-updater") {
+	if err != nil || !strings.Contains(string(deskBytes), "Exec="+dstBin) || !strings.Contains(string(deskBytes), "Icon="+dstIcon) || !strings.Contains(string(deskBytes), "Categories=System;PackageManager;\n") {
 		t.Fatalf("unexpected .desktop content: %q err=%v", string(deskBytes), err)
 	}
 
-	dstIcon := filepath.Join(home, ".local", "share", "icons", "hicolor", "scalable", "apps", "ubuntu-updater.svg")
 	if iconBytes, err := os.ReadFile(dstIcon); err != nil || !strings.Contains(string(iconBytes), "<svg") {
 		t.Fatalf("expected SVG icon installed at %s, err=%v", dstIcon, err)
 	}
