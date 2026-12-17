@@ -1,0 +1,83 @@
+#ifndef UBUNTU_UPDATER_GTK_BRIDGE_H
+#define UBUNTU_UPDATER_GTK_BRIDGE_H
+
+#include <gtk/gtk.h>
+
+GtkApplication *ui_app_new(const char *app_id);
+int ui_app_run(GtkApplication *app);
+void ui_app_connect_activate(GtkApplication *app, unsigned int cb_id);
+
+void ui_load_css(const char *css);
+void ui_idle_add(unsigned int cb_id);
+
+GtkWidget *ui_app_window_new(GtkApplication *app, const char *title, int w, int h);
+GtkWidget *ui_modal_window_new(GtkWidget *parent, const char *title, int w, int h);
+void ui_window_set_titlebar(GtkWidget *win, GtkWidget *bar);
+void ui_window_set_child(GtkWidget *win, GtkWidget *child);
+void ui_window_present(GtkWidget *win);
+void ui_window_close(GtkWidget *win);
+void ui_window_connect_close_request(GtkWidget *win, unsigned int cb_id);
+
+GtkWidget *ui_header_bar_new(void);
+void ui_header_bar_set_title_widget(GtkWidget *hb, GtkWidget *w);
+void ui_header_bar_pack_start(GtkWidget *hb, GtkWidget *w);
+void ui_header_bar_pack_end(GtkWidget *hb, GtkWidget *w);
+
+GtkWidget *ui_box_new(int vertical, int spacing);
+void ui_box_append(GtkWidget *box, GtkWidget *child);
+void ui_box_clear(GtkWidget *box);
+
+GtkWidget *ui_label_new(const char *text);
+void ui_label_set_text(GtkWidget *lbl, const char *text);
+void ui_label_set_ellipsize_end(GtkWidget *lbl);
+
+GtkWidget *ui_button_new(const char *label);
+void ui_button_set_label(GtkWidget *btn, const char *label);
+
+GtkWidget *ui_toggle_button_new(const char *label);
+int ui_toggle_button_get_active(GtkWidget *btn);
+void ui_toggle_button_set_active(GtkWidget *btn, int active);
+
+GtkWidget *ui_check_button_new(void);
+int ui_check_button_get_active(GtkWidget *cb);
+void ui_check_button_set_active(GtkWidget *cb, int active);
+
+GtkWidget *ui_search_entry_new(const char *placeholder);
+GtkWidget *ui_password_entry_new(void);
+const char *ui_editable_get_text(GtkWidget *w);
+
+GtkStringList *ui_string_list_new(void);
+void ui_string_list_append(GtkStringList *list, const char *s);
+GtkWidget *ui_drop_down_new(GtkStringList *list);
+void ui_drop_down_set_string_list(GtkWidget *dd, GtkStringList *list);
+unsigned int ui_drop_down_get_selected(GtkWidget *dd);
+void ui_drop_down_set_selected(GtkWidget *dd, unsigned int idx);
+
+GtkWidget *ui_scrolled_window_new(int vexpand, int min_h);
+void ui_scrolled_window_set_child(GtkWidget *sw, GtkWidget *child);
+
+GtkWidget *ui_expander_new(const char *label);
+void ui_expander_set_expanded(GtkWidget *exp, int expanded);
+void ui_expander_set_child(GtkWidget *exp, GtkWidget *child);
+
+GtkWidget *ui_text_view_new_log(void);
+void ui_text_view_clear(GtkWidget *tv);
+void ui_text_view_append_line(GtkWidget *tv, const char *line);
+
+GtkWidget *ui_spinner_new(void);
+void ui_spinner_set_running(GtkWidget *sp, int running);
+
+void ui_widget_add_css_class(GtkWidget *w, const char *cls);
+void ui_widget_set_sensitive(GtkWidget *w, int sensitive);
+void ui_widget_set_visible(GtkWidget *w, int visible);
+void ui_widget_set_hexpand(GtkWidget *w, int hexpand);
+void ui_widget_set_vexpand(GtkWidget *w, int vexpand);
+void ui_widget_set_halign(GtkWidget *w, int align);
+void ui_widget_set_valign(GtkWidget *w, int align);
+void ui_widget_set_margins(GtkWidget *w, int start, int end, int top, int bottom);
+void ui_widget_set_tooltip(GtkWidget *w, const char *tip);
+
+void ui_connect_signal(GtkWidget *w, const char *sig, unsigned int cb_id);
+void ui_connect_notify_selected(GtkWidget *dd, unsigned int cb_id);
+
+#endif

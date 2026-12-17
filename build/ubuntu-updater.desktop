@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ubuntu Updater
+GenericName=Quản lý cập nhật ứng dụng
+Comment=Quét và cập nhật tập trung APT, Snap, Antigravity, JetBrains, .deb rời, CLI và global packages
+Exec=@EXEC@
+Icon=system-software-update
+Terminal=false
+Categories=System;PackageManager;Settings;
+StartupNotify=true
+StartupWMClass=dev.hungdn.UbuntuUpdater

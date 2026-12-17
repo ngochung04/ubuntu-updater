@@ -1,0 +1,101 @@
+.toolbar-row {
+  padding: 8px 12px;
+  border-bottom: 1px solid alpha(@theme_fg_color, 0.10);
+}
+
+.group-title {
+  font-weight: 700;
+  font-size: 13px;
+  opacity: 0.72;
+  margin-top: 12px;
+  margin-bottom: 4px;
+  margin-left: 4px;
+}
+
+.group-card {
+  background-color: alpha(@theme_fg_color, 0.035);
+  border: 1px solid alpha(@theme_fg_color, 0.10);
+  border-radius: 10px;
+}
+
+.app-row {
+  padding: 9px 12px;
+  border-bottom: 1px solid alpha(@theme_fg_color, 0.07);
+}
+
+.app-row-last {
+  border-bottom: none;
+}
+
+.app-name {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.app-detail {
+  font-size: 12px;
+  opacity: 0.68;
+}
+
+.source-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background-color: alpha(@theme_fg_color, 0.09);
+  opacity: 0.85;
+}
+
+.ver-pill {
+  font-family: monospace;
+  font-size: 12px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background-color: alpha(@theme_fg_color, 0.07);
+}
+
+.ver-outdated {
+  background-color: alpha(#e95420, 0.16);
+  color: #e95420;
+  font-weight: 700;
+}
+
+.ver-uptodate {
+  background-color: alpha(#26a269, 0.14);
+  color: #26a269;
+}
+
+.ver-manual {
+  background-color: alpha(#1c71d8, 0.14);
+  color: #1c71d8;
+}
+
+.ver-blocked {
+  background-color: alpha(#c01c28, 0.14);
+  color: #c01c28;
+  font-weight: 600;
+}
+
+.log-box {
+  border-top: 1px solid alpha(@theme_fg_color, 0.12);
+  padding: 6px 12px 8px 12px;
+}
+
+.log-view {
+  font-family: monospace;
+  font-size: 12px;
+  padding: 6px;
+}
+
+.status-bar {
+  padding: 6px 12px;
+  border-top: 1px solid alpha(@theme_fg_color, 0.10);
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+.empty-state {
+  font-size: 14px;
+  opacity: 0.65;
+  margin-top: 48px;
+}
