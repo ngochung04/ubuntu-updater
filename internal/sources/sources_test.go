@@ -151,3 +151,51 @@ fi
 		t.Fatalf("expected UPDATED log, got: %q", joined)
 	}
 }
+
+func TestScriptCRUDAndValidation(t *testing.T) {
+	dir := t.TempDir()
+
+	for _, bad := range []string{"", "../hack.sh", "a/b.sh", ".hidden.sh", "has space.sh"} {
+		if _, err := SanitizeScriptFilename(bad); err == nil {
+			t.Errorf("expected invalid filename %q to fail", bad)
+		}
+	}
+	gotName, err := SanitizeScriptFilename("my-tool")
+	if err != nil || gotName != "my-tool.sh" {
+		t.Fatalf("got %q, err=%v", gotName, err)
+	}
+
+	content := "#!/usr/bin/env bash\n# Check MyTool\n[ \"$1\" = check ] && echo '{\"name\":\"MyTool\",\"installed\":\"1.0\",\"latest\":\"1.1\"}'\n"
+	p, err := SaveScript(dir, "my-tool", content)
+	if err != nil {
+		t.Fatalf("SaveScript: %v", err)
+	}
+	list, err := ListScripts(dir)
+	if err != nil || len(list) != 1 || !list[0].Enabled || list[0].Description != "Check MyTool" {
+		t.Fatalf("unexpected ListScripts: %+v err=%v", list, err)
+	}
+
+	items, _, err := TestScriptFile(context.Background(), p)
+	if err != nil || len(items) != 1 || items[0].Name != "MyTool" || items[0].Status != model.StatusOutdated {
+		t.Fatalf("TestScriptFile: items=%+v err=%v", items, err)
+	}
+
+	if err := SetScriptEnabled(p, false); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = ListScripts(dir)
+	if list[0].Enabled {
+		t.Fatal("expected script to be disabled")
+	}
+
+	if err := DeleteScript(dir, "/etc/passwd"); err == nil {
+		t.Fatal("must refuse deleting outside scripts dir")
+	}
+	if err := DeleteScript(dir, p); err != nil {
+		t.Fatalf("DeleteScript: %v", err)
+	}
+	list, _ = ListScripts(dir)
+	if len(list) != 0 {
+		t.Fatalf("expected empty dir after delete, got %+v", list)
+	}
+}

@@ -323,6 +323,50 @@
   font-size: 12px;
 }
 
+/* Script Manager & In-App Editor */
+.scripts-toolbar {
+  margin-bottom: 10px;
+}
+
+.scripts-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.editor-scroll {
+  border: 1px solid alpha(@theme_fg_color, 0.16);
+  border-radius: 8px;
+}
+
+.editor-view,
+.editor-view text {
+  background-color: #1a1b20;
+  color: #e6e9f2;
+  font-family: monospace;
+  font-size: 13px;
+}
+
+.editor-feedback {
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background-color: alpha(@theme_fg_color, 0.06);
+}
+
+.editor-feedback-ok {
+  background-color: alpha(#26a269, 0.14);
+  color: #1c7f51;
+}
+
+.editor-feedback-err {
+  background-color: alpha(#c01c28, 0.13);
+  color: #a51d2d;
+}
+
+.danger-btn {
+  color: #c01c28;
+}
+
 /* Status bar */
 .status-bar {
   padding: 6px 14px;

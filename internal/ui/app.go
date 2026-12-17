@@ -11,6 +11,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ const (
 	filterOutdated filterMode = iota
 	filterAll
 	filterManualLocal
+	filterScripts
 )
 
 type App struct {
@@ -62,9 +64,11 @@ type App struct {
 	navOutdated  *C.GtkWidget
 	navAll       *C.GtkWidget
 	navManual    *C.GtkWidget
+	navScripts   *C.GtkWidget
 	cntOutdated  *C.GtkWidget
 	cntAll       *C.GtkWidget
 	cntManual    *C.GtkWidget
+	cntScripts   *C.GtkWidget
 	aptModeLbl   *C.GtkWidget
 	aptCacheLbl  *C.GtkWidget
 	listBox      *C.GtkWidget
@@ -200,6 +204,15 @@ func (a *App) buildUI() {
 	C.ui_box_append(sidebar, a.navOutdated)
 	C.ui_box_append(sidebar, a.navAll)
 	C.ui_box_append(sidebar, a.navManual)
+
+	secCustom := newLabel("TÙY CHỈNH")
+	C.ui_widget_set_halign(secCustom, C.int(alignStart))
+	addCSSClass(secCustom, "sidebar-section")
+	C.ui_box_append(sidebar, secCustom)
+
+	a.navScripts, a.cntScripts = makeFixedSidebarButton("document-edit-symbolic", "Quản lý Script", false)
+	connectPerm(a.navScripts, "clicked", func() { a.setFilter(filterScripts) })
+	C.ui_box_append(sidebar, a.navScripts)
 
 	sideSpacer := C.ui_box_new(1, 0)
 	C.ui_widget_set_vexpand(sideSpacer, 1)
@@ -361,6 +374,7 @@ func (a *App) setFilter(mode filterMode) {
 	toggleActive(a.navOutdated, mode == filterOutdated)
 	toggleActive(a.navAll, mode == filterAll)
 	toggleActive(a.navManual, mode == filterManualLocal)
+	toggleActive(a.navScripts, mode == filterScripts)
 	a.renderList()
 	a.refreshUpdateButton()
 }
@@ -369,6 +383,8 @@ func (a *App) updateSidebarCounts() {
 	setLabelText(a.cntOutdated, fmt.Sprintf("%d", a.countByFilter(filterOutdated)))
 	setLabelText(a.cntAll, fmt.Sprintf("%d", len(a.report.Items)))
 	setLabelText(a.cntManual, fmt.Sprintf("%d", a.countByFilter(filterManualLocal)))
+	scripts, _ := sources.ListScripts(a.mgr.ScriptsDir())
+	setLabelText(a.cntScripts, fmt.Sprintf("%d", len(scripts)))
 }
 
 func (a *App) setLogOpen(open bool) {
@@ -734,6 +750,9 @@ func (a *App) refreshUpdateButton() {
 }
 
 func (a *App) visibleItems() []model.AppItem {
+	if a.filter == filterScripts {
+		return nil
+	}
 	var out []model.AppItem
 	for _, it := range a.report.Items {
 		if !matchesMode(it, a.filter) {
@@ -779,6 +798,11 @@ func (a *App) toggleSelectAllVisible() {
 func (a *App) renderList() {
 	C.ui_box_clear(a.listBox)
 	resetRowHandlers()
+
+	if a.filter == filterScripts {
+		a.renderScriptsManager()
+		return
+	}
 
 	items := a.visibleItems()
 	if len(items) == 0 {
@@ -967,4 +991,347 @@ func buildVersionWidget(it model.AppItem) *C.GtkWidget {
 	setTooltip(pill, curFull)
 	C.ui_box_append(box, pill)
 	return box
+}
+
+func (a *App) renderScriptsManager() {
+	scriptsDir := a.mgr.ScriptsDir()
+	scripts, err := sources.ListScripts(scriptsDir)
+	setLabelText(a.cntScripts, fmt.Sprintf("%d", len(scripts)))
+
+	// Top bar: title + path + Mở thư mục + Thêm script
+	hdr := C.ui_box_new(0, 10)
+	addCSSClass(hdr, "scripts-toolbar")
+
+	titleCol := C.ui_box_new(1, 2)
+	C.ui_widget_set_hexpand(titleCol, 1)
+	tl := newLabel("Script cập nhật tùy chỉnh")
+	C.ui_widget_set_halign(tl, C.int(alignStart))
+	addCSSClass(tl, "scripts-title")
+	pl := newLabel(scriptsDir)
+	C.ui_widget_set_halign(pl, C.int(alignStart))
+	C.ui_label_set_ellipsize_end(pl)
+	addCSSClass(pl, "app-detail")
+	C.ui_box_append(titleCol, tl)
+	C.ui_box_append(titleCol, pl)
+	C.ui_box_append(hdr, titleCol)
+
+	openBtn := newButton("Mở thư mục")
+	C.ui_widget_set_valign(openBtn, C.int(alignCenter))
+	connectRow(openBtn, "clicked", func() {
+		_ = os.MkdirAll(scriptsDir, 0o755)
+		_ = exec.Command("xdg-open", scriptsDir).Start()
+	})
+	C.ui_box_append(hdr, openBtn)
+
+	addBtn := newButton("+ Thêm script")
+	addCSSClass(addBtn, "suggested-action")
+	addCSSClass(addBtn, "primary-cta")
+	C.ui_widget_set_valign(addBtn, C.int(alignCenter))
+	connectRow(addBtn, "clicked", func() {
+		a.openScriptEditor("", sources.DefaultScriptTemplate, true)
+	})
+	C.ui_box_append(hdr, addBtn)
+	C.ui_box_append(a.listBox, hdr)
+
+	if err != nil {
+		errLbl := newLabel(fmt.Sprintf("Lỗi đọc thư mục script: %v", err))
+		addCSSClass(errLbl, "editor-feedback")
+		addCSSClass(errLbl, "editor-feedback-err")
+		C.ui_box_append(a.listBox, errLbl)
+		return
+	}
+
+	// Filter by searchText if user typed in search bar
+	var filtered []sources.ScriptInfo
+	for _, sc := range scripts {
+		if a.searchText != "" {
+			hay := strings.ToLower(sc.Name + " " + sc.Description)
+			if !strings.Contains(hay, a.searchText) {
+				continue
+			}
+		}
+		filtered = append(filtered, sc)
+	}
+
+	if len(filtered) == 0 {
+		box := C.ui_box_new(1, 6)
+		addCSSClass(box, "empty-box")
+		C.ui_widget_set_halign(box, C.int(alignCenter))
+		ic := newIcon("document-edit-symbolic", 42)
+		et := newLabel("Chưa có script nào")
+		addCSSClass(et, "empty-title")
+		es := newLabel("Bấm '+ Thêm script' ở góc phải để tự tạo script check & update cho app bất kỳ.")
+		addCSSClass(es, "empty-sub")
+		C.ui_box_append(box, ic)
+		C.ui_box_append(box, et)
+		C.ui_box_append(box, es)
+		C.ui_box_append(a.listBox, box)
+		a.refreshUpdateButton()
+		return
+	}
+
+	card := C.ui_box_new(1, 0)
+	addCSSClass(card, "group-card")
+	for idx, sc := range filtered {
+		sc := sc
+		row := C.ui_box_new(0, 12)
+		addCSSClass(row, "app-row")
+		if idx == len(filtered)-1 {
+			addCSSClass(row, "app-row-last")
+		}
+
+		ic := newIcon("utilities-terminal-symbolic", 16)
+		C.ui_widget_set_size_request(ic, 34, 34)
+		C.ui_widget_set_hexpand(ic, 0)
+		C.ui_widget_set_halign(ic, C.int(alignCenter))
+		C.ui_widget_set_valign(ic, C.int(alignCenter))
+		addCSSClass(ic, "row-icon-wrap")
+		addCSSClass(ic, "row-icon-cli")
+		C.ui_box_append(row, ic)
+
+		info := C.ui_box_new(1, 2)
+		C.ui_widget_set_hexpand(info, 1)
+		C.ui_widget_set_valign(info, C.int(alignCenter))
+
+		topLine := C.ui_box_new(0, 7)
+		nameLbl := newLabel(sc.Name)
+		C.ui_label_set_xalign(nameLbl, 0.0)
+		addCSSClass(nameLbl, "app-name")
+		C.ui_box_append(topLine, nameLbl)
+
+		stText := "Đang bật"
+		stCls := "ver-uptodate"
+		if !sc.Enabled {
+			stText = "Đang tắt"
+			stCls = ""
+		}
+		stChip := newLabel(stText)
+		addCSSClass(stChip, "source-chip")
+		if stCls != "" {
+			addCSSClass(stChip, stCls)
+		}
+		C.ui_box_append(topLine, stChip)
+		C.ui_box_append(info, topLine)
+
+		desc := sc.Description
+		if desc == "" {
+			desc = sc.Path
+		}
+		detLbl := newLabel(desc)
+		C.ui_label_set_xalign(detLbl, 0.0)
+		C.ui_widget_set_hexpand(detLbl, 1)
+		C.ui_label_set_ellipsize_end(detLbl)
+		addCSSClass(detLbl, "app-detail")
+		C.ui_box_append(info, detLbl)
+		C.ui_box_append(row, info)
+
+		// Action buttons: Chạy thử, Sửa, Tắt/Bật, Xóa
+		testBtn := newButton("Chạy thử")
+		addCSSClass(testBtn, "row-action-btn")
+		C.ui_widget_set_valign(testBtn, C.int(alignCenter))
+		C.ui_widget_set_sensitive(testBtn, b2i(sc.Enabled && !a.busy))
+		connectRow(testBtn, "clicked", func() { a.runScriptCheckTest(sc) })
+		C.ui_box_append(row, testBtn)
+
+		editBtn := newButton("Sửa")
+		addCSSClass(editBtn, "row-action-btn")
+		C.ui_widget_set_valign(editBtn, C.int(alignCenter))
+		connectRow(editBtn, "clicked", func() {
+			raw, _ := os.ReadFile(sc.Path)
+			a.openScriptEditor(sc.Name, string(raw), false)
+		})
+		C.ui_box_append(row, editBtn)
+
+		toggleLbl := "Tắt"
+		if !sc.Enabled {
+			toggleLbl = "Bật"
+		}
+		toggleBtn := newButton(toggleLbl)
+		addCSSClass(toggleBtn, "row-action-btn")
+		C.ui_widget_set_valign(toggleBtn, C.int(alignCenter))
+		connectRow(toggleBtn, "clicked", func() {
+			if err := sources.SetScriptEnabled(sc.Path, !sc.Enabled); err != nil {
+				setLabelText(a.statusLbl, fmt.Sprintf("Lỗi đổi trạng thái %s: %v", sc.Name, err))
+				return
+			}
+			a.renderList()
+			a.startScan()
+		})
+		C.ui_box_append(row, toggleBtn)
+
+		delBtn := newButton("Xóa")
+		addCSSClass(delBtn, "row-action-btn")
+		addCSSClass(delBtn, "danger-btn")
+		C.ui_widget_set_valign(delBtn, C.int(alignCenter))
+		connectRow(delBtn, "clicked", func() {
+			if err := sources.DeleteScript(scriptsDir, sc.Path); err != nil {
+				setLabelText(a.statusLbl, fmt.Sprintf("Lỗi xóa %s: %v", sc.Name, err))
+				return
+			}
+			setLabelText(a.statusLbl, fmt.Sprintf("Đã xóa script %s", sc.Name))
+			a.updateSidebarCounts()
+			a.renderList()
+			a.startScan()
+		})
+		C.ui_box_append(row, delBtn)
+
+		C.ui_box_append(card, row)
+	}
+	C.ui_box_append(a.listBox, card)
+	a.refreshUpdateButton()
+}
+
+func (a *App) runScriptCheckTest(sc sources.ScriptInfo) {
+	a.clearLog()
+	a.setLogOpen(true)
+	a.appendLog(fmt.Sprintf("=== Chạy thử %s check ===", sc.Name))
+	go func() {
+		items, raw, err := sources.TestScriptFile(context.Background(), sc.Path)
+		if raw != "" {
+			a.appendLog(raw)
+		}
+		if err != nil {
+			a.appendLog(fmt.Sprintf("[LỖI] %v", err))
+			return
+		}
+		a.appendLog(fmt.Sprintf("[OK] Đọc được %d ứng dụng từ %s.", len(items), sc.Name))
+		for _, it := range items {
+			a.appendLog(fmt.Sprintf("  - %s: %s -> %s (%s)", it.Name, it.InstalledVersion, it.LatestVersion, it.Status))
+		}
+	}()
+}
+
+func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) {
+	title := "Sửa script: " + existingName
+	if isNew {
+		title = "Thêm script cập nhật mới"
+	}
+	var dlg *C.GtkWidget
+	withCStr(title, func(cs *C.char) {
+		dlg = C.ui_modal_window_new_resizable(a.win, cs, 760, 580)
+	})
+
+	box := C.ui_box_new(1, 10)
+	C.ui_widget_set_margins(box, 16, 16, 14, 14)
+
+	// Filename row
+	nameRow := C.ui_box_new(0, 8)
+	nameLbl := newLabel("Tên file:")
+	C.ui_widget_set_valign(nameLbl, C.int(alignCenter))
+	var nameEntry *C.GtkWidget
+	withCStr("vd: myapp.sh", func(cs *C.char) {
+		nameEntry = C.ui_entry_new(cs)
+	})
+	C.ui_widget_set_hexpand(nameEntry, 1)
+	if existingName != "" {
+		withCStr(existingName, func(cs *C.char) { C.ui_editable_set_text(nameEntry, cs) })
+	}
+	if !isNew {
+		C.ui_widget_set_sensitive(nameEntry, 0)
+	}
+	C.ui_box_append(nameRow, nameLbl)
+	C.ui_box_append(nameRow, nameEntry)
+	C.ui_box_append(box, nameRow)
+
+	hint := newLabel("Giao ước: '<script> check' in JSON ({name, installed, latest, detail}) · '<script> update [id]' chạy cập nhật (hỗ trợ PROGRESS:<0-100> <text>).")
+	C.ui_widget_set_halign(hint, C.int(alignStart))
+	C.ui_label_set_ellipsize_end(hint)
+	addCSSClass(hint, "app-detail")
+	C.ui_box_append(box, hint)
+
+	// Code editor
+	edScroll := C.ui_scrolled_window_new(1, 340)
+	addCSSClass(edScroll, "editor-scroll")
+	var editor *C.GtkWidget
+	withCStr(initialContent, func(cs *C.char) {
+		editor = C.ui_text_view_new_editor(cs)
+	})
+	addCSSClass(editor, "editor-view")
+	C.ui_scrolled_window_set_child(edScroll, editor)
+	C.ui_box_append(box, edScroll)
+
+	// Inline feedback banner (hidden until test or error)
+	feedbackLbl := newLabel("")
+	C.ui_widget_set_halign(feedbackLbl, C.int(alignStart))
+	C.ui_label_set_ellipsize_end(feedbackLbl)
+	addCSSClass(feedbackLbl, "editor-feedback")
+	C.ui_widget_set_visible(feedbackLbl, 0)
+	C.ui_box_append(box, feedbackLbl)
+
+	setFeedback := func(msg string, isErr bool) {
+		setLabelText(feedbackLbl, msg)
+		removeCSSClass(feedbackLbl, "editor-feedback-ok")
+		removeCSSClass(feedbackLbl, "editor-feedback-err")
+		if isErr {
+			addCSSClass(feedbackLbl, "editor-feedback-err")
+		} else {
+			addCSSClass(feedbackLbl, "editor-feedback-ok")
+		}
+		C.ui_widget_set_visible(feedbackLbl, 1)
+	}
+
+	// Bottom buttons
+	btnRow := C.ui_box_new(0, 8)
+	testBtn := newButton("Chạy thử check")
+	C.ui_box_append(btnRow, testBtn)
+
+	sp := C.ui_box_new(0, 0)
+	C.ui_widget_set_hexpand(sp, 1)
+	C.ui_box_append(btnRow, sp)
+
+	cancelBtn := newButton("Hủy")
+	saveBtn := newButton("Lưu & Quét lại")
+	addCSSClass(saveBtn, "suggested-action")
+	addCSSClass(saveBtn, "primary-cta")
+	C.ui_box_append(btnRow, cancelBtn)
+	C.ui_box_append(btnRow, saveBtn)
+	C.ui_box_append(box, btnRow)
+
+	connectPerm(testBtn, "clicked", func() {
+		rawName := C.GoString(C.ui_editable_get_text(nameEntry))
+		code := getTextViewText(editor)
+		C.ui_widget_set_sensitive(testBtn, 0)
+		setFeedback("Đang chạy thử check...", false)
+		go func() {
+			items, _, err := sources.TestScriptContent(context.Background(), rawName, code)
+			idleAdd(func() {
+				C.ui_widget_set_sensitive(testBtn, 1)
+				if err != nil {
+					setFeedback("Lỗi check: "+err.Error(), true)
+					return
+				}
+				names := make([]string, 0, len(items))
+				for _, it := range items {
+					names = append(names, fmt.Sprintf("%s (%s→%s)", it.Name, model.DisplayVersion(it.InstalledVersion), model.DisplayVersion(it.LatestVersion)))
+				}
+				if len(names) == 0 {
+					setFeedback("Hợp lệ: trả về 0 ứng dụng (app chưa cài hoặc danh sách rỗng).", false)
+				} else {
+					setFeedback(fmt.Sprintf("Hợp lệ (%d app): %s", len(items), strings.Join(names, ", ")), false)
+				}
+			})
+		}()
+	})
+
+	connectPerm(cancelBtn, "clicked", func() {
+		C.ui_window_close(dlg)
+	})
+
+	connectPerm(saveBtn, "clicked", func() {
+		rawName := C.GoString(C.ui_editable_get_text(nameEntry))
+		code := getTextViewText(editor)
+		savedPath, err := sources.SaveScript(a.mgr.ScriptsDir(), rawName, code)
+		if err != nil {
+			setFeedback("Không thể lưu: "+err.Error(), true)
+			return
+		}
+		C.ui_window_close(dlg)
+		setLabelText(a.statusLbl, "Đã lưu script: "+savedPath)
+		a.updateSidebarCounts()
+		a.renderList()
+		a.startScan()
+	})
+
+	C.ui_window_set_child(dlg, box)
+	C.ui_window_present(dlg)
 }

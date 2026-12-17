@@ -93,6 +93,16 @@ GtkWidget *ui_modal_window_new(GtkWidget *parent, const char *title, int w, int 
     return win;
 }
 
+GtkWidget *ui_modal_window_new_resizable(GtkWidget *parent, const char *title, int w, int h) {
+    GtkWidget *win = gtk_window_new();
+    gtk_window_set_transient_for(GTK_WINDOW(win), GTK_WINDOW(parent));
+    gtk_window_set_modal(GTK_WINDOW(win), TRUE);
+    gtk_window_set_title(GTK_WINDOW(win), title);
+    gtk_window_set_default_size(GTK_WINDOW(win), w, h);
+    gtk_window_set_resizable(GTK_WINDOW(win), TRUE);
+    return win;
+}
+
 void ui_window_set_titlebar(GtkWidget *win, GtkWidget *bar) {
     gtk_window_set_titlebar(GTK_WINDOW(win), bar);
 }
@@ -229,6 +239,14 @@ GtkWidget *ui_search_entry_new(const char *placeholder) {
     return w;
 }
 
+GtkWidget *ui_entry_new(const char *placeholder) {
+    GtkWidget *w = gtk_entry_new();
+    if (placeholder != NULL) {
+        gtk_entry_set_placeholder_text(GTK_ENTRY(w), placeholder);
+    }
+    return w;
+}
+
 GtkWidget *ui_password_entry_new(void) {
     GtkWidget *w = gtk_password_entry_new();
     gtk_password_entry_set_show_peek_icon(GTK_PASSWORD_ENTRY(w), TRUE);
@@ -281,6 +299,35 @@ GtkWidget *ui_text_view_new_log(void) {
     gtk_text_view_set_monospace(GTK_TEXT_VIEW(tv), TRUE);
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(tv), GTK_WRAP_WORD_CHAR);
     return tv;
+}
+
+GtkWidget *ui_text_view_new_editor(const char *initial_text) {
+    GtkWidget *tv = gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(tv), TRUE);
+    gtk_text_view_set_monospace(GTK_TEXT_VIEW(tv), TRUE);
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(tv), GTK_WRAP_NONE);
+    gtk_text_view_set_left_margin(GTK_TEXT_VIEW(tv), 10);
+    gtk_text_view_set_right_margin(GTK_TEXT_VIEW(tv), 10);
+    gtk_text_view_set_top_margin(GTK_TEXT_VIEW(tv), 8);
+    gtk_text_view_set_bottom_margin(GTK_TEXT_VIEW(tv), 8);
+    if (initial_text != NULL) {
+        GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv));
+        gtk_text_buffer_set_text(buf, initial_text, -1);
+    }
+    return tv;
+}
+
+char *ui_text_view_get_text(GtkWidget *tv) {
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv));
+    GtkTextIter start, end;
+    gtk_text_buffer_get_bounds(buf, &start, &end);
+    return gtk_text_buffer_get_text(buf, &start, &end, FALSE);
+}
+
+void ui_free_str(char *s) {
+    if (s != NULL) {
+        g_free(s);
+    }
 }
 
 void ui_text_view_clear(GtkWidget *tv) {

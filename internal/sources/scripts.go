@@ -234,3 +234,205 @@ func RunScriptUpdate(ctx context.Context, scriptPath string, itemIDs []string, l
 	}
 	return priv.StreamExec(ctx, logFn, "", "", scriptPath, args...)
 }
+
+// ScriptInfo describes a script file inside the user scripts directory.
+type ScriptInfo struct {
+	Name        string
+	Path        string
+	Enabled     bool
+	Description string
+	SizeBytes   int64
+}
+
+const DefaultScriptTemplate = `#!/usr/bin/env bash
+# Mô tả ngắn cho app của bạn
+set -euo pipefail
+
+case "${1:-}" in
+  check)
+    # In JSON 1 object hoặc mảng JSON (để trống hoặc [] nếu app chưa cài)
+    # Ví dụ:
+    # cur=$(myapp --version | grep -oE '[0-9.]+' | head -n1)
+    # latest=$(curl -fsSI https://github.com/org/repo/releases/latest | grep -i '^location:' | sed -E 's|.*/tag/v?([^[:space:]]+).*|\1|')
+    # printf '{"id":"my-app","name":"My App","installed":"%s","latest":"%s","detail":"~/Applications/MyApp"}\n' "$cur" "$latest"
+    echo "[]"
+    ;;
+  update)
+    echo "Đang cập nhật..."
+    # Có thể in tiến trình % bằng dòng:
+    # echo "PROGRESS:50 Đang tải My App (50%)"
+    ;;
+  *)
+    echo "Dùng: $0 check | update" >&2
+    exit 1
+    ;;
+esac
+`
+
+// SanitizeScriptFilename validates and normalizes a user-provided script filename.
+func SanitizeScriptFilename(name string) (string, error) {
+	s := strings.TrimSpace(name)
+	if s == "" {
+		return "", fmt.Errorf("tên script không được để trống")
+	}
+	if strings.ContainsAny(s, `/\`) || strings.Contains(s, "..") || strings.HasPrefix(s, ".") {
+		return "", fmt.Errorf("tên script không hợp lệ: %q", name)
+	}
+	for _, r := range s {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.') {
+			return "", fmt.Errorf("tên script chỉ nên gồm chữ, số, '-', '_', '.'")
+		}
+	}
+	if !strings.Contains(s, ".") {
+		s += ".sh"
+	}
+	return s, nil
+}
+
+// ListScripts returns all non-hidden, non-README script files in dir (both enabled and disabled).
+func ListScripts(dir string) ([]ScriptInfo, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []ScriptInfo
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || strings.HasPrefix(name, ".") || strings.HasPrefix(strings.ToUpper(name), "README") ||
+			strings.HasSuffix(name, "~") || strings.HasSuffix(name, ".bak") {
+			continue
+		}
+		full := filepath.Join(dir, name)
+		info, err := os.Stat(full)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		out = append(out, ScriptInfo{
+			Name:        name,
+			Path:        full,
+			Enabled:     info.Mode()&0o111 != 0,
+			Description: readScriptDescription(full),
+			SizeBytes:   info.Size(),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out, nil
+}
+
+func readScriptDescription(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#!") {
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			return strings.TrimSpace(strings.TrimLeft(line, "#"))
+		}
+		break
+	}
+	return ""
+}
+
+// SaveScript writes content to dir/<name> and marks it executable (0755).
+func SaveScript(dir, rawName, content string) (string, error) {
+	name, err := SanitizeScriptFilename(rawName)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	if !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	dest := filepath.Join(dir, name)
+	if err := os.WriteFile(dest, []byte(content), 0o755); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(dest, 0o755); err != nil {
+		return "", err
+	}
+	return dest, nil
+}
+
+// SetScriptEnabled toggles the executable bits of a script (0755 vs 0644).
+func SetScriptEnabled(path string, enabled bool) error {
+	mode := os.FileMode(0o644)
+	if enabled {
+		mode = 0o755
+	}
+	return os.Chmod(path, mode)
+}
+
+// DeleteScript removes a script file inside dir (verifying it stays within dir).
+func DeleteScript(dir, path string) error {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if filepath.Dir(absPath) != absDir {
+		return fmt.Errorf("từ chối xóa file ngoài thư mục scripts")
+	}
+	return os.Remove(absPath)
+}
+
+// TestScriptContent runs `<tmp> check` on unsaved editor content and returns parsed items + raw output.
+func TestScriptContent(ctx context.Context, scriptName, content string) ([]model.AppItem, string, error) {
+	name, err := SanitizeScriptFilename(scriptName)
+	if err != nil {
+		name = "test.sh"
+	}
+	tmpDir, err := os.MkdirTemp("", "ubuntu-updater-test-*")
+	if err != nil {
+		return nil, "", err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	tmpPath, err := SaveScript(tmpDir, name, content)
+	if err != nil {
+		return nil, "", err
+	}
+	return TestScriptFile(ctx, tmpPath)
+}
+
+// TestScriptFile runs `<scriptPath> check` and returns parsed items + raw stdout/stderr.
+func TestScriptFile(ctx context.Context, scriptPath string) ([]model.AppItem, string, error) {
+	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(sctx, scriptPath, "check")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	runErr := cmd.Run()
+
+	rawOut := strings.TrimSpace(stdout.String())
+	rawErr := strings.TrimSpace(stderr.String())
+	combined := rawOut
+	if rawErr != "" {
+		if combined != "" {
+			combined += "\n"
+		}
+		combined += "[stderr] " + rawErr
+	}
+	if runErr != nil {
+		if rawErr != "" {
+			return nil, combined, fmt.Errorf("%s", rawErr)
+		}
+		return nil, combined, runErr
+	}
+	items, err := ParseScriptCheckOutput(scriptPath, stdout.Bytes())
+	return items, combined, err
+}

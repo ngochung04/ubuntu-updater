@@ -263,3 +263,12 @@ func connectSidebar(w *C.GtkWidget, sig string, fn func()) {
 func connectRow(w *C.GtkWidget, sig string, fn func()) {
 	withCStr(sig, func(cs *C.char) { C.ui_connect_signal(w, cs, regRow(fn)) })
 }
+
+func getTextViewText(tv *C.GtkWidget) string {
+	cs := C.ui_text_view_get_text(tv)
+	if cs == nil {
+		return ""
+	}
+	defer C.ui_free_str(cs)
+	return C.GoString(cs)
+}

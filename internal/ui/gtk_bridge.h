@@ -13,6 +13,7 @@ void ui_timeout_add(unsigned int ms, unsigned int cb_id);
 
 GtkWidget *ui_app_window_new(GtkApplication *app, const char *title, int w, int h);
 GtkWidget *ui_modal_window_new(GtkWidget *parent, const char *title, int w, int h);
+GtkWidget *ui_modal_window_new_resizable(GtkWidget *parent, const char *title, int w, int h);
 void ui_window_set_titlebar(GtkWidget *win, GtkWidget *bar);
 void ui_window_set_child(GtkWidget *win, GtkWidget *child);
 void ui_window_present(GtkWidget *win);
@@ -48,6 +49,7 @@ int ui_check_button_get_active(GtkWidget *cb);
 void ui_check_button_set_active(GtkWidget *cb, int active);
 
 GtkWidget *ui_search_entry_new(const char *placeholder);
+GtkWidget *ui_entry_new(const char *placeholder);
 GtkWidget *ui_password_entry_new(void);
 const char *ui_editable_get_text(GtkWidget *w);
 void ui_editable_set_text(GtkWidget *w, const char *text);
@@ -61,6 +63,9 @@ void ui_progress_bar_pulse(GtkWidget *pb);
 void ui_progress_bar_set_fraction(GtkWidget *pb, double frac);
 
 GtkWidget *ui_text_view_new_log(void);
+GtkWidget *ui_text_view_new_editor(const char *initial_text);
+char *ui_text_view_get_text(GtkWidget *tv);
+void ui_free_str(char *s);
 void ui_text_view_clear(GtkWidget *tv);
 void ui_text_view_append_line(GtkWidget *tv, const char *line);
 void ui_text_view_copy_all(GtkWidget *tv);
