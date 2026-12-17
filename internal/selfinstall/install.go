@@ -1,6 +1,7 @@
 package selfinstall
 
 import (
+	_ "embed"
 	"fmt"
 	"io"
 	"os"
@@ -11,13 +12,16 @@ import (
 	"ubuntu-updater/internal/sources"
 )
 
+//go:embed ubuntu-updater.svg
+var appIconSVG []byte
+
 const desktopTemplate = `[Desktop Entry]
 Type=Application
 Name=Ubuntu Updater
 GenericName=Quản lý cập nhật ứng dụng
 Comment=Quét và cập nhật tập trung APT, Snap, CLI, global packages và script tùy chỉnh
 Exec=%s
-Icon=system-software-update
+Icon=ubuntu-updater
 Terminal=false
 Categories=System;PackageManager;Settings;
 StartupNotify=true
@@ -49,6 +53,9 @@ func Install(srcExe, home string, out io.Writer) error {
 	dstBin := filepath.Join(binDir, "ubuntu-updater")
 	appsDir := filepath.Join(home, ".local", "share", "applications")
 	dstDesktop := filepath.Join(appsDir, "ubuntu-updater.desktop")
+	iconThemeDir := filepath.Join(home, ".local", "share", "icons", "hicolor")
+	iconDir := filepath.Join(iconThemeDir, "scalable", "apps")
+	dstIcon := filepath.Join(iconDir, "ubuntu-updater.svg")
 	scriptsDir := filepath.Join(home, ".config", "ubuntu-updater", "scripts")
 
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
@@ -57,12 +64,19 @@ func Install(srcExe, home string, out io.Writer) error {
 	if err := os.MkdirAll(appsDir, 0o755); err != nil {
 		return err
 	}
+	if err := os.MkdirAll(iconDir, 0o755); err != nil {
+		return err
+	}
 
 	// Copy binary atomically so replacing a running instance succeeds cleanly on Linux.
 	if filepath.Clean(srcExe) != filepath.Clean(dstBin) {
 		if err := copyExecutableAtomic(srcExe, dstBin); err != nil {
 			return fmt.Errorf("không thể cài binary vào %s: %w", dstBin, err)
 		}
+	}
+
+	if err := os.WriteFile(dstIcon, appIconSVG, 0o644); err != nil {
+		return fmt.Errorf("không thể cài icon vào %s: %w", dstIcon, err)
 	}
 
 	desktopContent := fmt.Sprintf(desktopTemplate, dstBin)
@@ -74,12 +88,16 @@ func Install(srcExe, home string, out io.Writer) error {
 		return fmt.Errorf("không thể tạo script mặc định: %w", err)
 	}
 
+	if _, err := exec.LookPath("gtk-update-icon-cache"); err == nil {
+		_ = exec.Command("gtk-update-icon-cache", "-f", "-t", iconThemeDir).Run()
+	}
 	if _, err := exec.LookPath("update-desktop-database"); err == nil {
 		_ = exec.Command("update-desktop-database", appsDir).Run()
 	}
 
 	if out != nil {
 		fmt.Fprintf(out, "Đã cài đặt binary:  %s\n", dstBin)
+		fmt.Fprintf(out, "Icon ứng dụng:      %s\n", dstIcon)
 		fmt.Fprintf(out, "Shortcut menu app:  %s\n", dstDesktop)
 		fmt.Fprintf(out, "Thư mục script:     %s\n", scriptsDir)
 		if !pathContainsDir(os.Getenv("PATH"), binDir) {
@@ -100,9 +118,10 @@ func Uninstall(home string, out io.Writer) error {
 	}
 	dstBin := filepath.Join(home, ".local", "bin", "ubuntu-updater")
 	dstDesktop := filepath.Join(home, ".local", "share", "applications", "ubuntu-updater.desktop")
+	dstIcon := filepath.Join(home, ".local", "share", "icons", "hicolor", "scalable", "apps", "ubuntu-updater.svg")
 	cfgDir := filepath.Join(home, ".config", "ubuntu-updater")
 
-	for _, p := range []string{dstBin, dstDesktop} {
+	for _, p := range []string{dstBin, dstDesktop, dstIcon} {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			return err
 		}

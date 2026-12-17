@@ -29,8 +29,13 @@ func TestInstallAndUninstall(t *testing.T) {
 
 	dstDesktop := filepath.Join(home, ".local", "share", "applications", "ubuntu-updater.desktop")
 	deskBytes, err := os.ReadFile(dstDesktop)
-	if err != nil || !strings.Contains(string(deskBytes), "Exec="+dstBin) {
+	if err != nil || !strings.Contains(string(deskBytes), "Exec="+dstBin) || !strings.Contains(string(deskBytes), "Icon=ubuntu-updater") {
 		t.Fatalf("unexpected .desktop content: %q err=%v", string(deskBytes), err)
+	}
+
+	dstIcon := filepath.Join(home, ".local", "share", "icons", "hicolor", "scalable", "apps", "ubuntu-updater.svg")
+	if iconBytes, err := os.ReadFile(dstIcon); err != nil || !strings.Contains(string(iconBytes), "<svg") {
+		t.Fatalf("expected SVG icon installed at %s, err=%v", dstIcon, err)
 	}
 
 	// Default scripts must be seeded without overwriting edits
@@ -59,6 +64,9 @@ func TestInstallAndUninstall(t *testing.T) {
 	}
 	if _, err := os.Stat(dstDesktop); !os.IsNotExist(err) {
 		t.Fatal("expected .desktop to be removed")
+	}
+	if _, err := os.Stat(dstIcon); !os.IsNotExist(err) {
+		t.Fatal("expected icon to be removed")
 	}
 	if _, err := os.Stat(agScript); err != nil {
 		t.Fatal("expected user scripts to be preserved on uninstall")
