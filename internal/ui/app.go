@@ -14,10 +14,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
+	"syscall"
 
 	"ubuntu-updater/internal/config"
 	"ubuntu-updater/internal/model"
@@ -44,8 +46,12 @@ type App struct {
 	win     *C.GtkWidget
 
 	// State (owned by GTK main loop)
-	report        model.ScanReport
-	selected      map[string]bool
+	report           model.ScanReport
+	selfItem         *model.AppItem
+	selfUpdatedTo    string
+	selfExePath      string
+	restartAfterExit bool
+	selected         map[string]bool
 	favorites     map[string]bool
 	favoritesPath string
 	filter        filterMode
@@ -77,8 +83,12 @@ type App struct {
 	cntFavorites *C.GtkWidget
 	cntAll       *C.GtkWidget
 	cntManual    *C.GtkWidget
-	cntScripts   *C.GtkWidget
-	listBox      *C.GtkWidget
+	cntScripts    *C.GtkWidget
+	selfCard      *C.GtkWidget
+	selfVerLbl    *C.GtkWidget
+	selfStatusLbl *C.GtkWidget
+	selfBtn       *C.GtkWidget
+	listBox       *C.GtkWidget
 	logToggleBtn *C.GtkWidget
 	logClearBtn  *C.GtkWidget
 	logCopyBtn   *C.GtkWidget
@@ -111,7 +121,22 @@ func Run(mgr *sources.Manager, version string) int {
 		C.ui_window_present(a.win)
 		a.startScan()
 	}))
-	return int(C.ui_app_run(a.gtkApp))
+	code := int(C.ui_app_run(a.gtkApp))
+	if a.restartAfterExit {
+		exe := a.selfExePath
+		if exe == "" {
+			if p, err := os.Executable(); err == nil {
+				if real, rerr := filepath.EvalSymlinks(p); rerr == nil {
+					p = real
+				}
+				exe = p
+			}
+		}
+		if exe != "" {
+			_ = syscall.Exec(exe, []string{exe}, os.Environ())
+		}
+	}
+	return code
 }
 
 func (a *App) buildUI() {
@@ -234,6 +259,45 @@ func (a *App) buildUI() {
 	a.navScripts, a.cntScripts = makeFixedSidebarButton("document-edit-symbolic", "Quản lý Script", false)
 	connectPerm(a.navScripts, "clicked", func() { a.setFilter(filterScripts) })
 	C.ui_box_append(sidebar, a.navScripts)
+
+	sideSpacer := C.ui_box_new(1, 0)
+	C.ui_widget_set_vexpand(sideSpacer, 1)
+	C.ui_box_append(sidebar, sideSpacer)
+
+	// Bottom Self-Version & Self-Update Card pinned at bottom of fixed sidebar
+	a.selfCard = C.ui_box_new(1, 4)
+	C.ui_widget_set_hexpand(a.selfCard, 0)
+	addCSSClass(a.selfCard, "self-card")
+
+	selfTop := C.ui_box_new(0, 6)
+	C.ui_widget_set_hexpand(selfTop, 0)
+	selfTitle := newLabel("Ubuntu Updater")
+	C.ui_widget_set_halign(selfTitle, C.int(alignStart))
+	C.ui_widget_set_hexpand(selfTitle, 1)
+	addCSSClass(selfTitle, "self-card-title")
+	curVer := strings.TrimPrefix(strings.TrimSpace(a.version), "v")
+	if curVer == "" {
+		curVer = "dev"
+	}
+	a.selfVerLbl = newLabel("v" + curVer)
+	addCSSClass(a.selfVerLbl, "self-ver-pill")
+	C.ui_box_append(selfTop, selfTitle)
+	C.ui_box_append(selfTop, a.selfVerLbl)
+
+	a.selfStatusLbl = newLabel("Đang kiểm tra bản mới...")
+	C.ui_widget_set_halign(a.selfStatusLbl, C.int(alignStart))
+	addCSSClass(a.selfStatusLbl, "self-card-meta")
+
+	a.selfBtn = newButton("Cập nhật")
+	addCSSClass(a.selfBtn, "suggested-action")
+	addCSSClass(a.selfBtn, "self-update-btn")
+	C.ui_widget_set_visible(a.selfBtn, 0)
+	connectPerm(a.selfBtn, "clicked", func() { a.onSelfButtonClick() })
+
+	C.ui_box_append(a.selfCard, selfTop)
+	C.ui_box_append(a.selfCard, a.selfStatusLbl)
+	C.ui_box_append(a.selfCard, a.selfBtn)
+	C.ui_box_append(sidebar, a.selfCard)
 
 	C.ui_box_append(body, sidebar)
 
@@ -440,6 +504,7 @@ func (a *App) refreshLogToggleLabel() {
 func (a *App) setBusy(busy bool, msg string) {
 	a.busy = busy
 	C.ui_widget_set_sensitive(a.refreshBtn, b2i(!busy))
+	C.ui_widget_set_sensitive(a.selfBtn, b2i(!busy))
 	C.ui_spinner_set_running(a.spinner, b2i(busy))
 	C.ui_widget_set_visible(a.progressBar, b2i(busy))
 	if busy {
@@ -511,13 +576,121 @@ func (a *App) clearLog() {
 }
 
 func (a *App) finishScan(report model.ScanReport) {
+	filtered := make([]model.AppItem, 0, len(report.Items))
+	var selfFound *model.AppItem
+	for _, it := range report.Items {
+		if it.Source == "self" {
+			cp := it
+			selfFound = &cp
+			continue
+		}
+		filtered = append(filtered, it)
+	}
+	report.Items = filtered
+	a.selfItem = selfFound
 	a.report = report
 	a.selected = make(map[string]bool)
 	a.setBusy(false, "")
 	a.updateStatus()
 	a.updateSidebarCounts()
+	a.updateSelfCard()
 	a.renderList()
 	trimMemory()
+}
+
+func (a *App) updateSelfCard() {
+	curVer := strings.TrimPrefix(strings.TrimSpace(a.version), "v")
+	if a.selfItem != nil && a.selfItem.InstalledVersion != "" {
+		curVer = strings.TrimPrefix(a.selfItem.InstalledVersion, "v")
+	}
+	if curVer == "" {
+		curVer = "dev"
+	}
+	setLabelText(a.selfVerLbl, "v"+curVer)
+
+	removeCSSClass(a.selfCard, "self-card-has-update")
+	removeCSSClass(a.selfStatusLbl, "self-card-notice")
+
+	if a.selfUpdatedTo != "" {
+		addCSSClass(a.selfCard, "self-card-has-update")
+		addCSSClass(a.selfStatusLbl, "self-card-notice")
+		setLabelText(a.selfStatusLbl, "Đã cài bản v"+a.selfUpdatedTo)
+		setButtonLabel(a.selfBtn, "Khởi động lại")
+		setTooltip(a.selfBtn, "Đóng và mở lại Ubuntu Updater phiên bản v"+a.selfUpdatedTo)
+		C.ui_widget_set_visible(a.selfBtn, 1)
+		C.ui_widget_set_sensitive(a.selfBtn, b2i(!a.busy))
+		return
+	}
+
+	if a.selfItem != nil && a.selfItem.Status == model.StatusOutdated {
+		latest := strings.TrimPrefix(a.selfItem.LatestVersion, "v")
+		addCSSClass(a.selfCard, "self-card-has-update")
+		addCSSClass(a.selfStatusLbl, "self-card-notice")
+		setLabelText(a.selfStatusLbl, "Có phiên bản mới v"+latest)
+		if a.selfItem.CanUpdate {
+			setButtonLabel(a.selfBtn, "Cập nhật v"+latest)
+			setTooltip(a.selfBtn, "Tải và cập nhật Ubuntu Updater lên v"+latest)
+		} else {
+			setButtonLabel(a.selfBtn, "Tải v"+latest)
+			setTooltip(a.selfBtn, "Mở trang phát hành GitHub cho v"+latest)
+		}
+		C.ui_widget_set_visible(a.selfBtn, 1)
+		C.ui_widget_set_sensitive(a.selfBtn, b2i(!a.busy))
+		return
+	}
+
+	setLabelText(a.selfStatusLbl, "Đang ở bản mới nhất")
+	C.ui_widget_set_visible(a.selfBtn, 0)
+}
+
+func (a *App) onSelfButtonClick() {
+	if a.busy {
+		return
+	}
+	if a.selfUpdatedTo != "" {
+		a.restartAfterExit = true
+		C.ui_window_close(a.win)
+		return
+	}
+	if a.selfItem == nil || a.selfItem.Status != model.StatusOutdated {
+		return
+	}
+	if !a.selfItem.CanUpdate {
+		if a.selfItem.ActionURL != "" {
+			_ = exec.Command("xdg-open", a.selfItem.ActionURL).Start()
+		}
+		return
+	}
+	a.startSelfUpdate(*a.selfItem)
+}
+
+func (a *App) startSelfUpdate(item model.AppItem) {
+	if a.busy {
+		return
+	}
+	latest := strings.TrimPrefix(item.LatestVersion, "v")
+	a.clearLog()
+	a.setLogOpen(true)
+	a.setBusy(true, fmt.Sprintf("Đang cập nhật Ubuntu Updater lên v%s...", latest))
+	a.renderList()
+
+	go func() {
+		err := a.mgr.UpdateItems(context.Background(), []model.AppItem{item}, a.promptSudoPassword, a.appendLog)
+		idleAdd(func() {
+			if err != nil {
+				a.appendLog(fmt.Sprintf("[LỖI] Cập nhật Ubuntu Updater thất bại: %v", err))
+				a.setBusy(false, fmt.Sprintf("Cập nhật Ubuntu Updater lỗi: %v", err))
+			} else {
+				a.selfUpdatedTo = latest
+				if p := item.Meta["exe_path"]; p != "" {
+					a.selfExePath = p
+				}
+				a.setBusy(false, fmt.Sprintf("Đã cập nhật Ubuntu Updater lên v%s — bấm Khởi động lại để dùng bản mới", latest))
+			}
+			a.updateSelfCard()
+			a.renderList()
+		})
+	}()
 }
 
 func (a *App) startScan() {
