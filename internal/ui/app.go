@@ -58,9 +58,10 @@ type App struct {
 	sidebarViews *C.GtkWidget
 	sidebarSrcs  *C.GtkWidget
 	aptModeLbl   *C.GtkWidget
-	aptCacheLbl  *C.GtkWidget
-	listBox      *C.GtkWidget
-	logToggleBtn *C.GtkWidget
+	aptCacheLbl   *C.GtkWidget
+	listBox       *C.GtkWidget
+	summarySubLbl *C.GtkWidget
+	logToggleBtn  *C.GtkWidget
 	logClearBtn  *C.GtkWidget
 	logCopyBtn   *C.GtkWidget
 	logDrawer    *C.GtkWidget
@@ -375,11 +376,6 @@ func (a *App) startScan() {
 		idleAdd(func() {
 			a.report = report
 			a.selected = make(map[string]bool)
-			for _, it := range report.Items {
-				if it.Status == model.StatusOutdated && it.CanUpdate && !it.BlockedBySafeApt {
-					a.selected[it.ID] = true
-				}
-			}
 			a.updateStatusAndAPT()
 			a.renderSidebar()
 			a.renderList()
@@ -389,6 +385,7 @@ func (a *App) startScan() {
 }
 
 func (a *App) renderScanningPlaceholder() {
+	a.summarySubLbl = nil
 	C.ui_box_clear(a.listBox)
 	resetRowHandlers()
 	box := C.ui_box_new(1, 6)
@@ -742,6 +739,10 @@ func (a *App) refreshUpdateButton() {
 	}
 	setButtonLabel(a.updateBtn, fmt.Sprintf("Cập nhật đã chọn (%d)", count))
 	C.ui_widget_set_sensitive(a.updateBtn, b2i(!a.busy && count > 0))
+	if a.summarySubLbl != nil {
+		visible := a.visibleItems()
+		setLabelText(a.summarySubLbl, a.summarySubtitleText(visible))
+	}
 }
 
 func (a *App) visibleItems() []model.AppItem {
@@ -780,6 +781,7 @@ func (a *App) selectItems(items []model.AppItem, sel bool) {
 }
 
 func (a *App) renderList() {
+	a.summarySubLbl = nil
 	C.ui_box_clear(a.listBox)
 	resetRowHandlers()
 
@@ -869,7 +871,7 @@ func (a *App) renderList() {
 	}
 }
 
-func (a *App) appendSummaryBanner(visible []model.AppItem) {
+func (a *App) summarySubtitleText(visible []model.AppItem) string {
 	updatableVis, selVis := 0, 0
 	for _, it := range visible {
 		if it.CanUpdate && !it.BlockedBySafeApt {
@@ -877,6 +879,26 @@ func (a *App) appendSummaryBanner(visible []model.AppItem) {
 			if a.selected[it.ID] {
 				selVis++
 			}
+		}
+	}
+	switch a.filter {
+	case filterOutdated:
+		if len(visible) == 0 {
+			return fmt.Sprintf("Đã kiểm tra %d ứng dụng trên máy — không phát hiện bản mới.", len(a.report.Items))
+		}
+		return fmt.Sprintf("Đang chọn %d/%d mục hỗ trợ cập nhật tự động · Chỉ hỏi quyền sudo/pkexec một lần.", selVis, updatableVis)
+	case filterManualLocal:
+		return "Các CLI không có API check công khai (vẫn bấm Chạy update được) và gói .deb tự build cục bộ."
+	default:
+		return fmt.Sprintf("Trong đó có %d mục hỗ trợ cập nhật (đang chọn %d).", updatableVis, selVis)
+	}
+}
+
+func (a *App) appendSummaryBanner(visible []model.AppItem) {
+	updatableVis := 0
+	for _, it := range visible {
+		if it.CanUpdate && !it.BlockedBySafeApt {
+			updatableVis++
 		}
 	}
 
@@ -889,28 +911,25 @@ func (a *App) appendSummaryBanner(visible []model.AppItem) {
 	textCol := C.ui_box_new(1, 2)
 	C.ui_widget_set_hexpand(textCol, 1)
 
-	var titleText, subText string
+	var titleText string
 	switch a.filter {
 	case filterOutdated:
 		if len(visible) == 0 {
 			titleText = "Hệ thống đã cập nhật mới nhất"
-			subText = fmt.Sprintf("Đã kiểm tra %d ứng dụng trên máy — không phát hiện bản mới.", len(a.report.Items))
 		} else {
 			titleText = fmt.Sprintf("%d bản cập nhật sẵn sàng", len(visible))
-			subText = fmt.Sprintf("Đang chọn %d/%d mục hỗ trợ cập nhật tự động · Chỉ hỏi quyền sudo/pkexec một lần.", selVis, updatableVis)
 		}
 	case filterManualLocal:
 		titleText = fmt.Sprintf("%d mục thủ công / cục bộ", len(visible))
-		subText = "Các CLI không có API check công khai (vẫn bấm Chạy update được) và gói .deb tự build cục bộ."
 	default:
 		titleText = fmt.Sprintf("Đang hiển thị %d ứng dụng", len(visible))
-		subText = fmt.Sprintf("Trong đó có %d mục hỗ trợ cập nhật (đang chọn %d).", updatableVis, selVis)
 	}
 
 	tl := newLabel(titleText)
 	C.ui_widget_set_halign(tl, C.int(alignStart))
 	addCSSClass(tl, "summary-title")
-	sl := newLabel(subText)
+	sl := newLabel(a.summarySubtitleText(visible))
+	a.summarySubLbl = sl
 	C.ui_widget_set_halign(sl, C.int(alignStart))
 	addCSSClass(sl, "summary-sub")
 	C.ui_box_append(textCol, tl)
