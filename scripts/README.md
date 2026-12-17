@@ -20,6 +20,8 @@ Mọi file có quyền thực thi (`chmod +x`) nằm trong `~/.config/ubuntu-upd
 Các trường tùy chọn: `source` (mặc định là tên file script), `group` (`manual_deb` | `cli` | `dev_pkg` | `system`), `status` (`outdated` | `up_to_date` | `manual` | `local` — bỏ trống sẽ tự so `installed` vs `latest`), `compare_mode` (`"base"` chỉ so phần trước dấu `-`), `action_url` (hiện nút `Tải về ↗`), `needs_root`.
 
 2. **`<script> update [id1 id2 ...]`** — chạy lệnh cập nhật và in log ra stdout/stderr (sẽ stream realtime vào khung Nhật ký của app).
+   - Muốn hiển thị thanh tiến trình `%` thay vì in nhiều dòng log, chỉ cần in dòng dạng:
+     `PROGRESS:42 Đang tải MyApp (12.5 / 30.0 MB)`
 
 ## Mẫu thêm app mới (10 dòng)
 

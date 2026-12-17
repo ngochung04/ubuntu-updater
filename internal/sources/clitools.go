@@ -379,7 +379,19 @@ func updateRTKBinary(ctx context.Context, item model.AppItem, logFn model.LogFun
 	if logFn != nil {
 		logFn("Đang tải " + url)
 	}
-	if err := netutil.DownloadToFile(ctx, &http.Client{Timeout: 0}, url, tarPath, nil); err != nil {
+	lastPct := -1
+	if err := netutil.DownloadToFile(ctx, &http.Client{Timeout: 0}, url, tarPath, func(dl, total int64) {
+		if logFn != nil && total > 0 {
+			pct := int(dl * 100 / total)
+			if pct > 100 {
+				pct = 100
+			}
+			if pct != lastPct && (pct == 100 || pct-lastPct >= 2) {
+				lastPct = pct
+				logFn(fmt.Sprintf("PROGRESS:%d Đang tải rtk (%.1f / %.1f MB)", pct, float64(dl)/1048576, float64(total)/1048576))
+			}
+		}
+	}); err != nil {
 		return err
 	}
 	if err := priv.StreamExec(ctx, logFn, "", "", "tar", "-xzf", tarPath, "-C", tmpDir); err != nil {

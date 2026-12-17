@@ -270,6 +270,38 @@
   font-size: 12px;
 }
 
+/* Live % Progress Strip */
+.dl-progress-strip {
+  border-top: 1px solid alpha(@theme_fg_color, 0.11);
+  background-color: alpha(#e95420, 0.05);
+  padding: 8px 16px 10px 16px;
+}
+
+.dl-progress-text {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dl-progress-pct {
+  font-family: monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: #c84014;
+}
+
+.dl-progress-bar trough {
+  min-height: 7px;
+  border-radius: 999px;
+  border: none;
+  background-color: alpha(@theme_fg_color, 0.10);
+}
+
+.dl-progress-bar progress {
+  min-height: 7px;
+  border-radius: 999px;
+  background-color: #e95420;
+}
+
 /* Dark Terminal Log Drawer */
 .log-bar {
   border-top: 1px solid alpha(@theme_fg_color, 0.11);

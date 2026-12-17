@@ -41,14 +41,19 @@ type App struct {
 	selected    map[string]bool
 	filter      filterMode
 	searchText  string
-	busy        bool
-	pulseActive bool
-	logOpen     bool
-	logLines    int
+	busy            bool
+	pulseActive     bool
+	determinateProg bool
+	logOpen         bool
+	logLines        int
 
 	// Widgets
 	spinner      *C.GtkWidget
 	progressBar  *C.GtkWidget
+	dlProgBox    *C.GtkWidget
+	dlProgBar    *C.GtkWidget
+	dlProgText   *C.GtkWidget
+	dlProgPct    *C.GtkWidget
 	refreshBtn   *C.GtkWidget
 	aptRefBtn    *C.GtkWidget
 	selectAllBtn *C.GtkWidget
@@ -232,6 +237,29 @@ func (a *App) buildUI() {
 	C.ui_scrolled_window_set_child(scroll, a.listBox)
 	C.ui_box_append(rightPane, scroll)
 
+	// Live download/update % progress strip (shown only when PROGRESS:<pct> arrives)
+	a.dlProgBox = C.ui_box_new(1, 5)
+	addCSSClass(a.dlProgBox, "dl-progress-strip")
+	C.ui_widget_set_visible(a.dlProgBox, 0)
+
+	dlTop := C.ui_box_new(0, 8)
+	a.dlProgText = newLabel("")
+	C.ui_widget_set_halign(a.dlProgText, C.int(alignStart))
+	C.ui_widget_set_hexpand(a.dlProgText, 1)
+	C.ui_label_set_ellipsize_end(a.dlProgText)
+	addCSSClass(a.dlProgText, "dl-progress-text")
+	a.dlProgPct = newLabel("0%")
+	C.ui_widget_set_halign(a.dlProgPct, C.int(alignEnd))
+	addCSSClass(a.dlProgPct, "dl-progress-pct")
+	C.ui_box_append(dlTop, a.dlProgText)
+	C.ui_box_append(dlTop, a.dlProgPct)
+	C.ui_box_append(a.dlProgBox, dlTop)
+
+	a.dlProgBar = C.ui_progress_bar_new()
+	addCSSClass(a.dlProgBar, "dl-progress-bar")
+	C.ui_box_append(a.dlProgBox, a.dlProgBar)
+	C.ui_box_append(rightPane, a.dlProgBox)
+
 	// Collapsible log control bar
 	logBar := C.ui_box_new(0, 8)
 	addCSSClass(logBar, "log-bar")
@@ -369,6 +397,8 @@ func (a *App) setBusy(busy bool, msg string) {
 	C.ui_spinner_set_running(a.spinner, b2i(busy))
 	C.ui_widget_set_visible(a.progressBar, b2i(busy))
 	if busy {
+		a.determinateProg = false
+		C.ui_widget_set_visible(a.dlProgBox, 0)
 		C.ui_widget_set_sensitive(a.updateBtn, 0)
 		C.ui_widget_set_sensitive(a.selectAllBtn, 0)
 		if !a.pulseActive {
@@ -378,11 +408,15 @@ func (a *App) setBusy(busy bool, msg string) {
 					a.pulseActive = false
 					return false
 				}
-				C.ui_progress_bar_pulse(a.progressBar)
+				if !a.determinateProg {
+					C.ui_progress_bar_pulse(a.progressBar)
+				}
 				return true
 			})
 		}
 	} else {
+		a.determinateProg = false
+		C.ui_widget_set_visible(a.dlProgBox, 0)
 		a.refreshUpdateButton()
 	}
 	if msg != "" {
@@ -391,6 +425,24 @@ func (a *App) setBusy(busy bool, msg string) {
 }
 
 func (a *App) appendLog(line string) {
+	if pct, msg, ok := model.ParseProgressLine(line); ok {
+		idleAdd(func() {
+			a.determinateProg = true
+			frac := C.double(float64(pct) / 100.0)
+			C.ui_widget_set_visible(a.dlProgBox, 1)
+			C.ui_progress_bar_set_fraction(a.dlProgBar, frac)
+			C.ui_progress_bar_set_fraction(a.progressBar, frac)
+			setLabelText(a.dlProgPct, fmt.Sprintf("%d%%", pct))
+			if msg != "" {
+				setLabelText(a.dlProgText, msg)
+				setLabelText(a.statusLbl, fmt.Sprintf("%s (%d%%)", msg, pct))
+			}
+			if pct >= 100 {
+				a.determinateProg = false
+			}
+		})
+		return
+	}
 	idleAdd(func() {
 		a.logLines++
 		withCStr(line, func(cs *C.char) {

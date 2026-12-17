@@ -291,7 +291,26 @@ update_one() {
   mkdir -p "$extract_dir"
 
   echo "Đang tải $label ($latest)..."
-  curl -fL -sS -o "$tar_path" "$url"
+  python3 - "$url" "$tar_path" "$label" <<'PY'
+import sys, urllib.request
+url, dest, label = sys.argv[1], sys.argv[2], sys.argv[3]
+req = urllib.request.Request(url, headers={"User-Agent": "ubuntu-updater/1.0"})
+with urllib.request.urlopen(req) as resp, open(dest, "wb") as f:
+    total = int(resp.headers.get("Content-Length") or 0)
+    got = 0
+    last_pct = -1
+    while True:
+        chunk = resp.read(65536)
+        if not chunk:
+            break
+        f.write(chunk)
+        got += len(chunk)
+        if total > 0:
+            pct = min(100, int(got * 100 / total))
+            if pct != last_pct and (pct == 100 or pct - last_pct >= 2):
+                last_pct = pct
+                print(f"PROGRESS:{pct} Đang tải {label} ({got/1048576:.1f} / {total/1048576:.1f} MB)", flush=True)
+PY
   echo "Đang giải nén $label..."
   tar -xzf "$tar_path" -C "$extract_dir"
   rm -f "$tar_path"

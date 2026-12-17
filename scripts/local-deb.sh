@@ -228,7 +228,7 @@ for pkg in sys.argv[1:]:
     with urllib.request.urlopen(req) as resp, open(part, "wb") as f:
         total = int(resp.headers.get("Content-Length") or 0)
         got = 0
-        last_mb = -1
+        last_pct = -1
         while True:
             chunk = resp.read(65536)
             if not chunk:
@@ -236,10 +236,10 @@ for pkg in sys.argv[1:]:
             f.write(chunk)
             got += len(chunk)
             if total > 0:
-                mb = got // (5 * 1024 * 1024)
-                if mb != last_mb:
-                    last_mb = mb
-                    print(f"  {pkg}: {got/1048576:.1f} / {total/1048576:.1f} MB", flush=True)
+                pct = min(100, int(got * 100 / total))
+                if pct != last_pct and (pct == 100 or pct - last_pct >= 2):
+                    last_pct = pct
+                    print(f"PROGRESS:{pct} Đang tải {pkg} ({got/1048576:.1f} / {total/1048576:.1f} MB)", flush=True)
     os.replace(part, dest)
     downloaded.append(dest)
     print(f"Đã tải xong: {dest}", flush=True)
