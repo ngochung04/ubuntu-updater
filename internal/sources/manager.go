@@ -115,9 +115,6 @@ func sortItems(items []model.AppItem) {
 		}
 	}
 	sort.Slice(items, func(i, j int) bool {
-		if items[i].Group.Order() != items[j].Group.Order() {
-			return items[i].Group.Order() < items[j].Group.Order()
-		}
 		ri, rj := statusRank(items[i].Status), statusRank(items[j].Status)
 		if ri != rj {
 			return ri < rj

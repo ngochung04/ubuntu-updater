@@ -12,7 +12,6 @@ import (
 	_ "embed"
 	"fmt"
 	"os/exec"
-	"sort"
 	"strings"
 	"sync"
 
@@ -38,25 +37,29 @@ type App struct {
 	win     *C.GtkWidget
 
 	// State (owned by GTK main loop)
-	report       model.ScanReport
-	selected     map[string]bool
-	filter       filterMode
-	searchText   string
-	sourceFilter string
-	busy         bool
-	pulseActive  bool
-	logOpen      bool
-	logLines     int
+	report      model.ScanReport
+	selected    map[string]bool
+	filter      filterMode
+	searchText  string
+	busy        bool
+	pulseActive bool
+	logOpen     bool
+	logLines    int
 
 	// Widgets
 	spinner      *C.GtkWidget
 	progressBar  *C.GtkWidget
 	refreshBtn   *C.GtkWidget
 	aptRefBtn    *C.GtkWidget
+	selectAllBtn *C.GtkWidget
 	updateBtn    *C.GtkWidget
 	searchEntry  *C.GtkWidget
-	sidebarViews *C.GtkWidget
-	sidebarSrcs  *C.GtkWidget
+	navOutdated  *C.GtkWidget
+	navAll       *C.GtkWidget
+	navManual    *C.GtkWidget
+	cntOutdated  *C.GtkWidget
+	cntAll       *C.GtkWidget
+	cntManual    *C.GtkWidget
 	aptModeLbl   *C.GtkWidget
 	aptCacheLbl  *C.GtkWidget
 	listBox      *C.GtkWidget
@@ -70,11 +73,10 @@ type App struct {
 
 func Run(mgr *sources.Manager, version string) int {
 	a := &App{
-		mgr:          mgr,
-		version:      version,
-		selected:     make(map[string]bool),
-		filter:       filterOutdated,
-		sourceFilter: "",
+		mgr:      mgr,
+		version:  version,
+		selected: make(map[string]bool),
+		filter:   filterOutdated,
 	}
 
 	withCStr("dev.hungdn.UbuntuUpdater", func(cs *C.char) {
@@ -121,11 +123,11 @@ func (a *App) buildUI() {
 		return false
 	}))
 
-	// HeaderBar: Left (Quét lại + spinner), Center (SearchEntry), Right (Primary CTA)
+	// HeaderBar: Left (Quét lại + spinner), Center (SearchEntry), Right (Chọn hết + Cập nhật)
 	hb := C.ui_header_bar_new()
 
 	a.refreshBtn = newIconLabelButton("view-refresh-symbolic", "Quét lại")
-	setTooltip(a.refreshBtn, "Quét lại toàn bộ nguồn ứng dụng (Ctrl+R)")
+	setTooltip(a.refreshBtn, "Quét lại toàn bộ ứng dụng trên máy (Ctrl+R)")
 	connectPerm(a.refreshBtn, "clicked", func() { a.startScan() })
 	C.ui_header_bar_pack_start(hb, a.refreshBtn)
 
@@ -150,6 +152,11 @@ func (a *App) buildUI() {
 	connectPerm(a.updateBtn, "clicked", func() { a.startUpdateSelected() })
 	C.ui_header_bar_pack_end(hb, a.updateBtn)
 
+	a.selectAllBtn = newButton("Chọn tất cả")
+	C.ui_widget_set_sensitive(a.selectAllBtn, 0)
+	connectPerm(a.selectAllBtn, "clicked", func() { a.toggleSelectAllVisible() })
+	C.ui_header_bar_pack_end(hb, a.selectAllBtn)
+
 	C.ui_window_set_titlebar(a.win, hb)
 
 	// Root vertical layout
@@ -161,49 +168,47 @@ func (a *App) buildUI() {
 	C.ui_widget_set_visible(a.progressBar, 0)
 	C.ui_box_append(root, a.progressBar)
 
-	// Main horizontal 2-pane split (Sidebar + Content)
+	// Main horizontal 2-pane split (Fixed Sidebar + Content)
 	body := C.ui_box_new(0, 0)
 	C.ui_widget_set_vexpand(body, 1)
 
-	// Left Sidebar (232px fixed width)
-	sidebar := C.ui_box_new(1, 0)
+	// Fixed Left Sidebar (232px, static widgets — never rebuilt or shifted on click)
+	sidebar := C.ui_box_new(1, 2)
 	addCSSClass(sidebar, "sidebar")
 	C.ui_widget_set_size_request(sidebar, 232, -1)
-
-	sidebarScroll := C.ui_scrolled_window_new(1, 0)
-	C.ui_scrolled_window_set_no_hscroll(sidebarScroll)
-	sideInner := C.ui_box_new(1, 2)
 
 	secViews := newLabel("CHẾ ĐỘ XEM")
 	C.ui_widget_set_halign(secViews, C.int(alignStart))
 	addCSSClass(secViews, "sidebar-section")
 	addCSSClass(secViews, "sidebar-section-first")
-	C.ui_box_append(sideInner, secViews)
+	C.ui_box_append(sidebar, secViews)
 
-	a.sidebarViews = C.ui_box_new(1, 2)
-	C.ui_box_append(sideInner, a.sidebarViews)
+	a.navOutdated, a.cntOutdated = makeFixedSidebarButton("software-update-available-symbolic", "Cần cập nhật", true)
+	a.navAll, a.cntAll = makeFixedSidebarButton("view-grid-symbolic", "Tất cả ứng dụng", false)
+	a.navManual, a.cntManual = makeFixedSidebarButton("applications-utilities-symbolic", "Thủ công & Local", false)
 
-	secSrcs := newLabel("NGUỒN ỨNG DỤNG")
-	C.ui_widget_set_halign(secSrcs, C.int(alignStart))
-	addCSSClass(secSrcs, "sidebar-section")
-	C.ui_box_append(sideInner, secSrcs)
+	connectPerm(a.navOutdated, "clicked", func() { a.setFilter(filterOutdated) })
+	connectPerm(a.navAll, "clicked", func() { a.setFilter(filterAll) })
+	connectPerm(a.navManual, "clicked", func() { a.setFilter(filterManualLocal) })
 
-	a.sidebarSrcs = C.ui_box_new(1, 2)
-	C.ui_box_append(sideInner, a.sidebarSrcs)
+	C.ui_box_append(sidebar, a.navOutdated)
+	C.ui_box_append(sidebar, a.navAll)
+	C.ui_box_append(sidebar, a.navManual)
 
-	C.ui_scrolled_window_set_child(sidebarScroll, sideInner)
-	C.ui_box_append(sidebar, sidebarScroll)
+	sideSpacer := C.ui_box_new(1, 0)
+	C.ui_widget_set_vexpand(sideSpacer, 1)
+	C.ui_box_append(sidebar, sideSpacer)
 
-	// Bottom APT Status Card in Sidebar
+	// Bottom APT Status Card pinned at bottom of fixed sidebar
 	aptCard := C.ui_box_new(1, 3)
 	addCSSClass(aptCard, "apt-card")
-	a.aptModeLbl = newLabel("APT: đang kiểm tra...")
+	a.aptModeLbl = newLabel("Kho APT: đang kiểm tra...")
 	C.ui_widget_set_halign(a.aptModeLbl, C.int(alignStart))
 	addCSSClass(a.aptModeLbl, "apt-card-title")
 	a.aptCacheLbl = newLabel("Cache: ...")
 	C.ui_widget_set_halign(a.aptCacheLbl, C.int(alignStart))
 	addCSSClass(a.aptCacheLbl, "apt-card-meta")
-	a.aptRefBtn = newIconLabelButton("system-software-install-symbolic", "Làm mới kho APT")
+	a.aptRefBtn = newIconLabelButton("view-refresh-symbolic", "Làm mới kho APT")
 	addCSSClass(a.aptRefBtn, "apt-refresh-btn")
 	setTooltip(a.aptRefBtn, "Chạy safe-apt update / apt-get update để kéo index mới nhất")
 	connectPerm(a.aptRefBtn, "clicked", func() { a.startRefreshAPT() })
@@ -214,7 +219,7 @@ func (a *App) buildUI() {
 
 	C.ui_box_append(body, sidebar)
 
-	// Right Content Pane (Scrollable list + collapsible dark log drawer)
+	// Right Content Pane (Single flat list + collapsible dark log drawer)
 	rightPane := C.ui_box_new(1, 0)
 	C.ui_widget_set_hexpand(rightPane, 1)
 	C.ui_widget_set_vexpand(rightPane, 1)
@@ -223,7 +228,7 @@ func (a *App) buildUI() {
 	C.ui_scrolled_window_set_no_hscroll(scroll)
 	addCSSClass(scroll, "content-scroll")
 	a.listBox = C.ui_box_new(1, 2)
-	C.ui_widget_set_margins(a.listBox, 18, 18, 8, 18)
+	C.ui_widget_set_margins(a.listBox, 18, 18, 14, 18)
 	C.ui_scrolled_window_set_child(scroll, a.listBox)
 	C.ui_box_append(rightPane, scroll)
 
@@ -289,7 +294,52 @@ func (a *App) buildUI() {
 	C.ui_box_append(root, statusBox)
 
 	C.ui_window_set_child(a.win, root)
-	a.renderSidebar()
+}
+
+func makeFixedSidebarButton(iconName, label string, active bool) (*C.GtkWidget, *C.GtkWidget) {
+	btn := C.ui_button_new_empty()
+	addCSSClass(btn, "sidebar-btn")
+	if active {
+		addCSSClass(btn, "sidebar-btn-active")
+	}
+	row := C.ui_box_new(0, 8)
+	ic := newIcon(iconName, 15)
+	lbl := newLabel(label)
+	C.ui_widget_set_halign(lbl, C.int(alignStart))
+	C.ui_widget_set_hexpand(lbl, 1)
+	C.ui_label_set_ellipsize_end(lbl)
+	cnt := newLabel("0")
+	addCSSClass(cnt, "sidebar-count")
+	C.ui_box_append(row, ic)
+	C.ui_box_append(row, lbl)
+	C.ui_box_append(row, cnt)
+	C.ui_button_set_child(btn, row)
+	return btn, cnt
+}
+
+func (a *App) setFilter(mode filterMode) {
+	if a.filter == mode {
+		return
+	}
+	a.filter = mode
+	toggleActive := func(btn *C.GtkWidget, on bool) {
+		if on {
+			addCSSClass(btn, "sidebar-btn-active")
+		} else {
+			removeCSSClass(btn, "sidebar-btn-active")
+		}
+	}
+	toggleActive(a.navOutdated, mode == filterOutdated)
+	toggleActive(a.navAll, mode == filterAll)
+	toggleActive(a.navManual, mode == filterManualLocal)
+	a.renderList()
+	a.refreshUpdateButton()
+}
+
+func (a *App) updateSidebarCounts() {
+	setLabelText(a.cntOutdated, fmt.Sprintf("%d", a.countByFilter(filterOutdated)))
+	setLabelText(a.cntAll, fmt.Sprintf("%d", len(a.report.Items)))
+	setLabelText(a.cntManual, fmt.Sprintf("%d", a.countByFilter(filterManualLocal)))
 }
 
 func (a *App) setLogOpen(open bool) {
@@ -320,6 +370,7 @@ func (a *App) setBusy(busy bool, msg string) {
 	C.ui_widget_set_visible(a.progressBar, b2i(busy))
 	if busy {
 		C.ui_widget_set_sensitive(a.updateBtn, 0)
+		C.ui_widget_set_sensitive(a.selectAllBtn, 0)
 		if !a.pulseActive {
 			a.pulseActive = true
 			timeoutAdd(90, func() bool {
@@ -365,7 +416,7 @@ func (a *App) startScan() {
 	if a.busy {
 		return
 	}
-	a.setBusy(true, "Đang quét song song tất cả các nguồn ứng dụng trên máy...")
+	a.setBusy(true, "Đang quét song song tất cả các ứng dụng trên máy...")
 	if len(a.report.Items) == 0 {
 		a.renderScanningPlaceholder()
 	}
@@ -376,7 +427,7 @@ func (a *App) startScan() {
 			a.report = report
 			a.selected = make(map[string]bool)
 			a.updateStatusAndAPT()
-			a.renderSidebar()
+			a.updateSidebarCounts()
 			a.renderList()
 			a.setBusy(false, "")
 		})
@@ -446,7 +497,7 @@ func (a *App) runUpdates(items []model.AppItem) {
 	a.clearLog()
 	a.setLogOpen(true)
 	a.setBusy(true, fmt.Sprintf("Đang cập nhật %d ứng dụng...", len(items)))
-	a.renderList() // disables per-row buttons while busy
+	a.renderList()
 
 	go func() {
 		err := a.mgr.UpdateItems(context.Background(), items, a.promptSudoPassword, a.appendLog)
@@ -564,132 +615,6 @@ func matchesMode(it model.AppItem, mode filterMode) bool {
 	}
 }
 
-func (a *App) renderSidebar() {
-	C.ui_box_clear(a.sidebarViews)
-	C.ui_box_clear(a.sidebarSrcs)
-	resetSidebarHandlers()
-
-	views := []struct {
-		mode  filterMode
-		icon  string
-		label string
-		count int
-	}{
-		{filterOutdated, "software-update-available-symbolic", "Cần cập nhật", a.countByFilter(filterOutdated)},
-		{filterAll, "view-grid-symbolic", "Tất cả ứng dụng", len(a.report.Items)},
-		{filterManualLocal, "applications-utilities-symbolic", "Thủ công & Local", a.countByFilter(filterManualLocal)},
-	}
-	for _, v := range views {
-		v := v
-		btn := makeSidebarNavButton(v.icon, v.label, v.count, a.filter == v.mode)
-		connectSidebar(btn, "clicked", func() {
-			if a.filter != v.mode {
-				a.filter = v.mode
-				a.sourceFilter = ""
-				a.renderSidebar()
-				a.renderList()
-			}
-		})
-		C.ui_box_append(a.sidebarViews, btn)
-	}
-
-	// Source counts within the currently selected view mode
-	srcCounts := make(map[string]int)
-	modeTotal := 0
-	for _, it := range a.report.Items {
-		if !matchesMode(it, a.filter) {
-			continue
-		}
-		modeTotal++
-		srcCounts[it.Source]++
-	}
-	var srcs []string
-	for s := range srcCounts {
-		srcs = append(srcs, s)
-	}
-	sort.Strings(srcs)
-
-	allBtn := makeSidebarNavButton("folder-symbolic", "Tất cả nguồn", modeTotal, a.sourceFilter == "")
-	connectSidebar(allBtn, "clicked", func() {
-		if a.sourceFilter != "" {
-			a.sourceFilter = ""
-			a.renderSidebar()
-			a.renderList()
-		}
-	})
-	C.ui_box_append(a.sidebarSrcs, allBtn)
-
-	for _, s := range srcs {
-		s := s
-		btn := makeSidebarNavButton(sourceIconName(s), sourceDisplayName(s), srcCounts[s], a.sourceFilter == s)
-		connectSidebar(btn, "clicked", func() {
-			if a.sourceFilter != s {
-				a.sourceFilter = s
-				a.renderSidebar()
-				a.renderList()
-			}
-		})
-		C.ui_box_append(a.sidebarSrcs, btn)
-	}
-}
-
-func makeSidebarNavButton(iconName, label string, count int, active bool) *C.GtkWidget {
-	btn := C.ui_button_new_empty()
-	addCSSClass(btn, "sidebar-btn")
-	if active {
-		addCSSClass(btn, "sidebar-btn-active")
-	}
-	row := C.ui_box_new(0, 8)
-	ic := newIcon(iconName, 15)
-	lbl := newLabel(label)
-	C.ui_widget_set_halign(lbl, C.int(alignStart))
-	C.ui_widget_set_hexpand(lbl, 1)
-	C.ui_label_set_ellipsize_end(lbl)
-	cnt := newLabel(fmt.Sprintf("%d", count))
-	addCSSClass(cnt, "sidebar-count")
-	C.ui_box_append(row, ic)
-	C.ui_box_append(row, lbl)
-	C.ui_box_append(row, cnt)
-	C.ui_button_set_child(btn, row)
-	return btn
-}
-
-func sourceIconName(src string) string {
-	switch src {
-	case "antigravity", "jetbrains", "local-deb":
-		return "application-x-executable-symbolic"
-	case "cli":
-		return "utilities-terminal-symbolic"
-	case "bun -g", "npm -g", "pipx", "uv tool":
-		return "package-x-generic-symbolic"
-	case "apt", "snap", "fwupd":
-		return "computer-symbolic"
-	default:
-		return "emblem-system-symbolic"
-	}
-}
-
-func sourceDisplayName(src string) string {
-	switch src {
-	case "antigravity":
-		return "Antigravity"
-	case "local-deb":
-		return "Gói .deb rời"
-	case "jetbrains":
-		return "JetBrains"
-	case "cli":
-		return "CLI rời"
-	case "apt":
-		return "APT"
-	case "snap":
-		return "Snap"
-	case "fwupd":
-		return "Firmware"
-	default:
-		return src
-	}
-}
-
 func groupIconName(g model.Group) string {
 	switch g {
 	case model.GroupManualDeb:
@@ -737,15 +662,28 @@ func (a *App) refreshUpdateButton() {
 	}
 	setButtonLabel(a.updateBtn, fmt.Sprintf("Cập nhật đã chọn (%d)", count))
 	C.ui_widget_set_sensitive(a.updateBtn, b2i(!a.busy && count > 0))
+
+	visUpdatable, visSelected := 0, 0
+	for _, it := range a.visibleItems() {
+		if it.CanUpdate && !it.BlockedBySafeApt {
+			visUpdatable++
+			if a.selected[it.ID] {
+				visSelected++
+			}
+		}
+	}
+	if visUpdatable > 0 && visSelected == visUpdatable {
+		setButtonLabel(a.selectAllBtn, "Bỏ chọn")
+	} else {
+		setButtonLabel(a.selectAllBtn, "Chọn tất cả")
+	}
+	C.ui_widget_set_sensitive(a.selectAllBtn, b2i(!a.busy && visUpdatable > 0))
 }
 
 func (a *App) visibleItems() []model.AppItem {
 	var out []model.AppItem
 	for _, it := range a.report.Items {
 		if !matchesMode(it, a.filter) {
-			continue
-		}
-		if a.sourceFilter != "" && it.Source != a.sourceFilter {
 			continue
 		}
 		if a.searchText != "" {
@@ -759,12 +697,23 @@ func (a *App) visibleItems() []model.AppItem {
 	return out
 }
 
-func (a *App) selectItems(items []model.AppItem, sel bool) {
-	for _, it := range items {
+func (a *App) toggleSelectAllVisible() {
+	visible := a.visibleItems()
+	visUpdatable, visSelected := 0, 0
+	for _, it := range visible {
+		if it.CanUpdate && !it.BlockedBySafeApt {
+			visUpdatable++
+			if a.selected[it.ID] {
+				visSelected++
+			}
+		}
+	}
+	selectAll := visSelected < visUpdatable
+	for _, it := range visible {
 		if !it.CanUpdate || it.BlockedBySafeApt {
 			continue
 		}
-		if sel {
+		if selectAll {
 			a.selected[it.ID] = true
 		} else {
 			delete(a.selected, it.ID)
@@ -779,18 +728,17 @@ func (a *App) renderList() {
 	resetRowHandlers()
 
 	items := a.visibleItems()
-
 	if len(items) == 0 {
 		box := C.ui_box_new(1, 6)
 		addCSSClass(box, "empty-box")
 		C.ui_widget_set_halign(box, C.int(alignCenter))
 		iconName := "emblem-ok-symbolic"
 		titleTxt := "Mọi ứng dụng đều đã mới nhất!"
-		subTxt := "Chuyển sang 'Tất cả ứng dụng' bên trái để xem toàn bộ danh sách đã quét."
-		if a.searchText != "" || a.sourceFilter != "" || a.filter != filterOutdated {
+		subTxt := "Chọn 'Tất cả ứng dụng' bên trái để xem toàn bộ danh sách đã quét."
+		if a.searchText != "" || a.filter != filterOutdated {
 			iconName = "edit-find-symbolic"
 			titleTxt = "Không tìm thấy ứng dụng phù hợp"
-			subTxt = "Thử xóa từ khóa tìm kiếm hoặc chọn 'Tất cả nguồn' ở thanh bên."
+			subTxt = "Thử xóa từ khóa tìm kiếm hoặc chuyển chế độ xem bên trái."
 		}
 		ic := newIcon(iconName, 44)
 		tl := newLabel(titleTxt)
@@ -801,65 +749,18 @@ func (a *App) renderList() {
 		C.ui_box_append(box, tl)
 		C.ui_box_append(box, sl)
 		C.ui_box_append(a.listBox, box)
+		a.refreshUpdateButton()
 		return
 	}
 
-	var groups []model.Group
-	byGroup := make(map[model.Group][]model.AppItem)
-	for _, it := range items {
-		if _, ok := byGroup[it.Group]; !ok {
-			groups = append(groups, it.Group)
-		}
-		byGroup[it.Group] = append(byGroup[it.Group], it)
+	// Single unified flat card list (no source/group splitting)
+	card := C.ui_box_new(1, 0)
+	addCSSClass(card, "group-card")
+	for idx, it := range items {
+		C.ui_box_append(card, a.buildRow(it, idx == len(items)-1))
 	}
-
-	for gi, g := range groups {
-		gItems := byGroup[g]
-		hdrRow := C.ui_box_new(0, 8)
-		addCSSClass(hdrRow, "group-header")
-		if gi == 0 {
-			addCSSClass(hdrRow, "group-header-first")
-		}
-		hdr := newLabel(strings.ToUpper(fmt.Sprintf("%s (%d)", g.Label(), len(gItems))))
-		C.ui_widget_set_halign(hdr, C.int(alignStart))
-		C.ui_widget_set_hexpand(hdr, 1)
-		addCSSClass(hdr, "group-title")
-		C.ui_box_append(hdrRow, hdr)
-
-		// Per-group quick select/deselect toggle if group has updatable items
-		updatable, selectedInGroup := 0, 0
-		for _, it := range gItems {
-			if it.CanUpdate && !it.BlockedBySafeApt {
-				updatable++
-				if a.selected[it.ID] {
-					selectedInGroup++
-				}
-			}
-		}
-		if updatable > 0 {
-			groupCopy := gItems
-			allSel := selectedInGroup == updatable
-			lbl := "Chọn cả nhóm"
-			if allSel {
-				lbl = "Bỏ chọn nhóm"
-			}
-			gBtn := newButton(lbl)
-			addCSSClass(gBtn, "group-action-btn")
-			C.ui_widget_set_sensitive(gBtn, b2i(!a.busy))
-			connectRow(gBtn, "clicked", func() {
-				a.selectItems(groupCopy, !allSel)
-			})
-			C.ui_box_append(hdrRow, gBtn)
-		}
-		C.ui_box_append(a.listBox, hdrRow)
-
-		card := C.ui_box_new(1, 0)
-		addCSSClass(card, "group-card")
-		for idx, it := range gItems {
-			C.ui_box_append(card, a.buildRow(it, idx == len(gItems)-1))
-		}
-		C.ui_box_append(a.listBox, card)
-	}
+	C.ui_box_append(a.listBox, card)
+	a.refreshUpdateButton()
 }
 
 func (a *App) buildRow(it model.AppItem, isLast bool) *C.GtkWidget {
@@ -886,7 +787,7 @@ func (a *App) buildRow(it model.AppItem, isLast bool) *C.GtkWidget {
 	})
 	C.ui_box_append(row, cb)
 
-	// Symbolic category icon badge (strict fixed 34x34 square, never expands horizontally)
+	// Fixed 34x34 square icon badge
 	ic := newIcon(groupIconName(it.Group), 16)
 	C.ui_widget_set_size_request(ic, 34, 34)
 	C.ui_widget_set_hexpand(ic, 0)
@@ -929,7 +830,7 @@ func (a *App) buildRow(it model.AppItem, isLast bool) *C.GtkWidget {
 	// Version diff widget (shortened cleanly + full version tooltip)
 	C.ui_box_append(row, buildVersionWidget(it))
 
-	// Quick action button (consistent 92px width so columns align vertically)
+	// Quick action button (consistent 92px width)
 	itemCopy := it
 	if it.CanUpdate && !it.BlockedBySafeApt {
 		btnLabel := "Cập nhật"
