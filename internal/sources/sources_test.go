@@ -199,3 +199,41 @@ func TestScriptCRUDAndValidation(t *testing.T) {
 		t.Fatalf("expected empty dir after delete, got %+v", list)
 	}
 }
+
+func TestValidateScriptContractAndDefaultSeeding(t *testing.T) {
+	// Missing shebang must fail
+	if _, err := ValidateScriptSyntax("a.sh", "echo hello"); err == nil {
+		t.Fatal("expected missing shebang to fail")
+	}
+	// Broken bash syntax must fail
+	if _, err := ValidateScriptSyntax("a.sh", "#!/usr/bin/env bash\ncase $1 in\n  check) if then fi ;;\nesac\n"); err == nil {
+		t.Fatal("expected invalid bash syntax to fail")
+	}
+	// Valid contract passes full check
+	res := ValidateScriptContent(context.Background(), "good.sh", "#!/usr/bin/env bash\ncase \"${1:-}\" in\n  check) echo '{\"name\":\"GoodApp\",\"installed\":\"1.0\",\"latest\":\"1.2\"}' ;;\n  update) echo ok ;;\nesac\n")
+	if res.Err != nil || len(res.Items) != 1 || res.Items[0].Name != "GoodApp" {
+		t.Fatalf("expected valid script, got %+v", res)
+	}
+
+	// Default seeding installs antigravity.sh, antigravity-ide.sh, jetbrains.sh, local-deb.sh
+	seedDir := filepath.Join(t.TempDir(), "scripts")
+	if err := EnsureDefaultScripts(seedDir); err != nil {
+		t.Fatalf("EnsureDefaultScripts: %v", err)
+	}
+	seeded, err := ListScripts(seedDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make(map[string]bool)
+	for _, s := range seeded {
+		names[s.Name] = true
+		if !s.Enabled {
+			t.Errorf("default script %s should be executable", s.Name)
+		}
+	}
+	for _, want := range []string{"antigravity.sh", "antigravity-ide.sh", "jetbrains.sh", "local-deb.sh"} {
+		if !names[want] {
+			t.Errorf("missing seeded default script %s (got %v)", want, names)
+		}
+	}
+}

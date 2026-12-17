@@ -317,6 +317,11 @@ GtkWidget *ui_text_view_new_editor(const char *initial_text) {
     return tv;
 }
 
+void ui_text_view_set_text(GtkWidget *tv, const char *text) {
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv));
+    gtk_text_buffer_set_text(buf, text ? text : "", -1);
+}
+
 char *ui_text_view_get_text(GtkWidget *tv) {
     GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv));
     GtkTextIter start, end;

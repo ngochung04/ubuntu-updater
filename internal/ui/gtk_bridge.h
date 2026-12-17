@@ -64,6 +64,7 @@ void ui_progress_bar_set_fraction(GtkWidget *pb, double frac);
 
 GtkWidget *ui_text_view_new_log(void);
 GtkWidget *ui_text_view_new_editor(const char *initial_text);
+void ui_text_view_set_text(GtkWidget *tv, const char *text);
 char *ui_text_view_get_text(GtkWidget *tv);
 void ui_free_str(char *s);
 void ui_text_view_clear(GtkWidget *tv);

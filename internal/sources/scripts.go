@@ -29,7 +29,12 @@ func ScriptsDir(home string) string {
 }
 
 func NewScriptsSource(home string) *ScriptsSource {
-	return &ScriptsSource{dir: ScriptsDir(home)}
+	dir := ScriptsDir(home)
+	// Seed default scripts on first run so the standalone binary works on any Ubuntu machine.
+	if strings.TrimSpace(os.Getenv("UBUNTU_UPDATER_SCRIPTS_DIR")) == "" {
+		_ = EnsureDefaultScripts(dir)
+	}
+	return &ScriptsSource{dir: dir}
 }
 
 func NewScriptsSourceAt(dir string) *ScriptsSource {
@@ -244,23 +249,41 @@ type ScriptInfo struct {
 	SizeBytes   int64
 }
 
-const DefaultScriptTemplate = `#!/usr/bin/env bash
-# Mô tả ngắn cho app của bạn
+const ScriptContractGuide = `CHUẨN BẮT BUỘC ĐỂ SCRIPT CHẠY VỚI UBUNTU UPDATER:
+1. Dòng đầu tiên phải có shebang hợp lệ (vd: #!/usr/bin/env bash hoặc #!/usr/bin/env python3).
+2. Hỗ trợ đủ 2 tham số:
+   • <script> check  → thoát mã 0 trong ≤15s, CHỈ in JSON hợp lệ ra stdout (1 object {...} hoặc mảng [...], in [] nếu app chưa cài). Mọi log debug phải ghi ra stderr (>&2).
+   • <script> update [id] → chạy cập nhật tại chỗ, in log ra stdout/stderr. Muốn hiện thanh %, in: PROGRESS:<0-100> <mô tả>
+3. Trường JSON bắt buộc: "name" (tên hiển thị). Khuyến nghị: "installed", "latest", "detail", "id".
+   Tùy chọn: "can_update" (true/false), "action_url" (nút Tải về ↗), "compare_mode": "base", "needs_root": true.
+4. Giữ nguyên đường dẫn & symlink hiện có của app đã cài trên máy.`
+
+const TemplateGitHubRelease = `#!/usr/bin/env bash
+# Mẫu kiểm tra bản mới từ GitHub Releases (không tốn API quota)
 set -euo pipefail
+
+REPO="owner/repo"
+APP_NAME="My App"
+BIN_PATH="$HOME/.local/bin/myapp"
 
 case "${1:-}" in
   check)
-    # In JSON 1 object hoặc mảng JSON (để trống hoặc [] nếu app chưa cài)
-    # Ví dụ:
-    # cur=$(myapp --version | grep -oE '[0-9.]+' | head -n1)
-    # latest=$(curl -fsSI https://github.com/org/repo/releases/latest | grep -i '^location:' | sed -E 's|.*/tag/v?([^[:space:]]+).*|\1|')
-    # printf '{"id":"my-app","name":"My App","installed":"%s","latest":"%s","detail":"~/Applications/MyApp"}\n' "$cur" "$latest"
-    echo "[]"
+    [ -x "$BIN_PATH" ] || { echo "[]"; exit 0; }
+    cur=$("$BIN_PATH" --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)
+    tag=$(curl -fsSI --max-time 10 "https://github.com/$REPO/releases/latest" \
+      | grep -i '^location:' | sed -E 's|.*/releases/tag/([^[:space:]\r]+).*|\1|' | head -n1 || true)
+    latest="${tag#v}"
+    printf '{"id":"myapp","name":"%s","installed":"%s","latest":"%s","detail":"%s"}\n' \
+      "$APP_NAME" "$cur" "$latest" "$BIN_PATH"
     ;;
   update)
-    echo "Đang cập nhật..."
-    # Có thể in tiến trình % bằng dòng:
-    # echo "PROGRESS:50 Đang tải My App (50%)"
+    echo "Đang cập nhật $APP_NAME tại $BIN_PATH..."
+    # Ví dụ tiến trình %:
+    # echo "PROGRESS:30 Đang tải $APP_NAME (30%)"
+    # ... tải và thay thế tại chỗ $BIN_PATH ...
+    # echo "PROGRESS:100 Hoàn tất tải $APP_NAME"
+    echo "Hãy thay bằng lệnh tải & cập nhật tại chỗ cho $APP_NAME." >&2
+    exit 1
     ;;
   *)
     echo "Dùng: $0 check | update" >&2
@@ -268,6 +291,106 @@ case "${1:-}" in
     ;;
 esac
 `
+
+const TemplateCLISelfUpdate = `#!/usr/bin/env bash
+# Mẫu cho CLI có sẵn lệnh tự update
+set -euo pipefail
+
+BIN="mycli"
+APP_NAME="My CLI"
+
+case "${1:-}" in
+  check)
+    command -v "$BIN" >/dev/null 2>&1 || { echo "[]"; exit 0; }
+    cur=$("$BIN" --version 2>&1 | head -n1)
+    # Nếu không có nguồn kiểm tra version mới, để trống "latest" và đặt "can_update": true (mục Thủ công)
+    printf '{"id":"%s","name":"%s","installed":"%s","can_update":true,"detail":"Chạy trực tiếp: %s update"}\n' \
+      "$BIN" "$APP_NAME" "$cur" "$BIN"
+    ;;
+  update)
+    exec "$BIN" update
+    ;;
+  *)
+    echo "Dùng: $0 check | update" >&2
+    exit 1
+    ;;
+esac
+`
+
+// ScriptValidationResult holds strict contract validation output for the UI editor.
+type ScriptValidationResult struct {
+	Items    []model.AppItem
+	RawOut   string
+	Warnings []string
+	Err      error
+}
+
+// ValidateScriptSyntax checks filename, shebang, basic contract structure, and shell syntax before saving.
+func ValidateScriptSyntax(rawName, content string) (warnings []string, err error) {
+	if _, err := SanitizeScriptFilename(rawName); err != nil {
+		return nil, err
+	}
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return nil, fmt.Errorf("nội dung script đang trống")
+	}
+	firstLine := strings.SplitN(trimmed, "\n", 2)[0]
+	if !strings.HasPrefix(firstLine, "#!") {
+		return nil, fmt.Errorf("thiếu dòng shebang ở dòng 1 (vd: #!/usr/bin/env bash hoặc #!/usr/bin/env python3)")
+	}
+	if !strings.Contains(content, "check") {
+		return nil, fmt.Errorf("script chưa có nhánh xử lý lệnh 'check'")
+	}
+	if !strings.Contains(content, "update") {
+		warnings = append(warnings, "chưa thấy nhánh xử lý lệnh 'update'")
+	}
+
+	// Run shell syntax check for bash/sh scripts.
+	var syntaxCmd string
+	switch {
+	case strings.Contains(firstLine, "bash"):
+		syntaxCmd = "bash"
+	case strings.HasSuffix(strings.TrimSpace(firstLine), "/sh") || strings.Contains(firstLine, " sh"):
+		syntaxCmd = "sh"
+	}
+	if syntaxCmd != "" {
+		tmp, terr := os.CreateTemp("", "ubuntu-updater-syntax-*.sh")
+		if terr == nil {
+			tmpPath := tmp.Name()
+			defer os.Remove(tmpPath)
+			_, _ = tmp.WriteString(strings.ReplaceAll(content, "\r\n", "\n"))
+			_ = tmp.Close()
+			if out, serr := exec.Command(syntaxCmd, "-n", tmpPath).CombinedOutput(); serr != nil {
+				msg := strings.TrimSpace(strings.ReplaceAll(string(out), tmpPath, rawName))
+				if msg == "" {
+					msg = serr.Error()
+				}
+				return warnings, fmt.Errorf("lỗi cú pháp %s: %s", syntaxCmd, msg)
+			}
+		}
+	}
+	return warnings, nil
+}
+
+// ValidateScriptContent performs full contract validation (syntax + live `check` + JSON schema check).
+func ValidateScriptContent(ctx context.Context, rawName, content string) ScriptValidationResult {
+	warnings, err := ValidateScriptSyntax(rawName, content)
+	if err != nil {
+		return ScriptValidationResult{Warnings: warnings, Err: err}
+	}
+	items, rawOut, runErr := TestScriptContent(ctx, rawName, content)
+	if runErr != nil {
+		return ScriptValidationResult{RawOut: rawOut, Warnings: warnings, Err: runErr}
+	}
+	for _, it := range items {
+		if it.CanUpdate && !strings.Contains(content, "update") {
+			warnings = append(warnings, fmt.Sprintf("%s đặt can_update=true nhưng script chưa có nhánh update", it.Name))
+		}
+	}
+	return ScriptValidationResult{Items: items, RawOut: rawOut, Warnings: warnings}
+}
+
+const DefaultScriptTemplate = TemplateGitHubRelease
 
 // SanitizeScriptFilename validates and normalizes a user-provided script filename.
 func SanitizeScriptFilename(name string) (string, error) {

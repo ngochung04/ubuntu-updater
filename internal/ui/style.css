@@ -363,6 +363,14 @@
   color: #a51d2d;
 }
 
+.contract-card {
+  background-color: alpha(#1c71d8, 0.07);
+  border: 1px solid alpha(#1c71d8, 0.22);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+
 .danger-btn {
   color: #c01c28;
 }

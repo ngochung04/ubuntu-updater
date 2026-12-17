@@ -9,8 +9,9 @@
 - **Global dev packages** (`bun -g`, `npm -g`, `pipx`, `uv tool`)
 
 ### Script rời theo từng app đặc thù (`~/.config/ubuntu-updater/scripts/`)
-Các app hay thay đổi trang download hoặc có quy trình riêng được tách hẳn thành script độc lập trong `~/.config/ubuntu-updater/scripts/` (xem hướng dẫn thêm app mới tại [scripts/README.md](scripts/README.md)):
-- `antigravity.sh` — kiểm tra & cập nhật tại chỗ Antigravity + Antigravity IDE (giữ nguyên toàn bộ path/symlink)
+Các script mặc định được nhúng sẵn trong binary (tự tạo khi chạy lần đầu trên máy Ubuntu mới) và có thể quản lý/thêm/sửa trực tiếp trong mục **Quản lý Script** trên UI (xem hướng dẫn chi tiết tại [scripts/README.md](scripts/README.md)):
+- `antigravity.sh` — kiểm tra & cập nhật tại chỗ Antigravity
+- `antigravity-ide.sh` — kiểm tra & cập nhật tại chỗ Antigravity IDE
 - `jetbrains.sh` — kiểm tra JetBrains IDEs (`~/Applications/*/product-info.json`) và hiện link tải chính thức
 - `local-deb.sh` — kiểm tra & cập nhật các gói `.deb` rời (`dbeaver-ce`, `onlyoffice-desktopeditors`, `cloudflared`, `docker-desktop`) và gắn nhãn gói cục bộ
 

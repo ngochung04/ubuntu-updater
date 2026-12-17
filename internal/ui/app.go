@@ -1023,6 +1023,21 @@ func (a *App) renderScriptsManager() {
 	})
 	C.ui_box_append(hdr, openBtn)
 
+	restoreBtn := newButton("Khôi phục mặc định")
+	setTooltip(restoreBtn, "Tạo lại các script mặc định còn thiếu (antigravity.sh, antigravity-ide.sh, jetbrains.sh, local-deb.sh), không ghi đè file đang có")
+	C.ui_widget_set_valign(restoreBtn, C.int(alignCenter))
+	connectRow(restoreBtn, "clicked", func() {
+		if err := sources.InstallDefaultScripts(scriptsDir, false); err != nil {
+			setLabelText(a.statusLbl, fmt.Sprintf("Lỗi khôi phục script mặc định: %v", err))
+			return
+		}
+		setLabelText(a.statusLbl, "Đã kiểm tra và khôi phục các script mặc định còn thiếu.")
+		a.updateSidebarCounts()
+		a.renderList()
+		a.startScan()
+	})
+	C.ui_box_append(hdr, restoreBtn)
+
 	addBtn := newButton("+ Thêm script")
 	addCSSClass(addBtn, "suggested-action")
 	addCSSClass(addBtn, "primary-cta")
@@ -1208,13 +1223,13 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 	}
 	var dlg *C.GtkWidget
 	withCStr(title, func(cs *C.char) {
-		dlg = C.ui_modal_window_new_resizable(a.win, cs, 760, 580)
+		dlg = C.ui_modal_window_new_resizable(a.win, cs, 800, 660)
 	})
 
 	box := C.ui_box_new(1, 10)
 	C.ui_widget_set_margins(box, 16, 16, 14, 14)
 
-	// Filename row
+	// Filename row + quick templates (when creating new)
 	nameRow := C.ui_box_new(0, 8)
 	nameLbl := newLabel("Tên file:")
 	C.ui_widget_set_valign(nameLbl, C.int(alignCenter))
@@ -1231,16 +1246,47 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 	}
 	C.ui_box_append(nameRow, nameLbl)
 	C.ui_box_append(nameRow, nameEntry)
+
+	var tplGitHubBtn, tplCLIBtn *C.GtkWidget
+	if isNew {
+		tplGitHubBtn = newButton("Mẫu GitHub")
+		tplCLIBtn = newButton("Mẫu CLI")
+		C.ui_box_append(nameRow, tplGitHubBtn)
+		C.ui_box_append(nameRow, tplCLIBtn)
+	}
 	C.ui_box_append(box, nameRow)
 
-	hint := newLabel("Giao ước: '<script> check' in JSON ({name, installed, latest, detail}) · '<script> update [id]' chạy cập nhật (hỗ trợ PROGRESS:<0-100> <text>).")
-	C.ui_widget_set_halign(hint, C.int(alignStart))
-	C.ui_label_set_ellipsize_end(hint)
-	addCSSClass(hint, "app-detail")
-	C.ui_box_append(box, hint)
+	// Collapsible mandatory contract guide (expanded by default when adding new script)
+	guideOpen := isNew
+	guideToggle := newButton("▾ Chuẩn bắt buộc để script hoạt động với Ubuntu Updater")
+	if !guideOpen {
+		setButtonLabel(guideToggle, "▸ Chuẩn bắt buộc để script hoạt động với Ubuntu Updater")
+	}
+	C.ui_widget_set_halign(guideToggle, C.int(alignStart))
+	addCSSClass(guideToggle, "group-action-btn")
+	C.ui_box_append(box, guideToggle)
+
+	guideCard := C.ui_box_new(1, 0)
+	addCSSClass(guideCard, "contract-card")
+	guideLbl := newLabel(sources.ScriptContractGuide)
+	C.ui_label_set_xalign(guideLbl, 0.0)
+	C.ui_widget_set_halign(guideLbl, C.int(alignStart))
+	C.ui_box_append(guideCard, guideLbl)
+	C.ui_widget_set_visible(guideCard, b2i(guideOpen))
+	C.ui_box_append(box, guideCard)
+
+	connectPerm(guideToggle, "clicked", func() {
+		guideOpen = !guideOpen
+		C.ui_widget_set_visible(guideCard, b2i(guideOpen))
+		if guideOpen {
+			setButtonLabel(guideToggle, "▾ Chuẩn bắt buộc để script hoạt động với Ubuntu Updater")
+		} else {
+			setButtonLabel(guideToggle, "▸ Chuẩn bắt buộc để script hoạt động với Ubuntu Updater")
+		}
+	})
 
 	// Code editor
-	edScroll := C.ui_scrolled_window_new(1, 340)
+	edScroll := C.ui_scrolled_window_new(1, 290)
 	addCSSClass(edScroll, "editor-scroll")
 	var editor *C.GtkWidget
 	withCStr(initialContent, func(cs *C.char) {
@@ -1249,6 +1295,15 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 	addCSSClass(editor, "editor-view")
 	C.ui_scrolled_window_set_child(edScroll, editor)
 	C.ui_box_append(box, edScroll)
+
+	if isNew {
+		connectPerm(tplGitHubBtn, "clicked", func() {
+			withCStr(sources.TemplateGitHubRelease, func(cs *C.char) { C.ui_text_view_set_text(editor, cs) })
+		})
+		connectPerm(tplCLIBtn, "clicked", func() {
+			withCStr(sources.TemplateCLISelfUpdate, func(cs *C.char) { C.ui_text_view_set_text(editor, cs) })
+		})
+	}
 
 	// Inline feedback banner (hidden until test or error)
 	feedbackLbl := newLabel("")
@@ -1272,7 +1327,7 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 
 	// Bottom buttons
 	btnRow := C.ui_box_new(0, 8)
-	testBtn := newButton("Chạy thử check")
+	testBtn := newButton("Kiểm tra chuẩn & chạy thử")
 	C.ui_box_append(btnRow, testBtn)
 
 	sp := C.ui_box_new(0, 0)
@@ -1289,26 +1344,32 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 
 	connectPerm(testBtn, "clicked", func() {
 		rawName := C.GoString(C.ui_editable_get_text(nameEntry))
+		if strings.TrimSpace(rawName) == "" {
+			rawName = "test.sh"
+		}
 		code := getTextViewText(editor)
 		C.ui_widget_set_sensitive(testBtn, 0)
-		setFeedback("Đang chạy thử check...", false)
+		setFeedback("Đang kiểm tra chuẩn & chạy thử check...", false)
 		go func() {
-			items, _, err := sources.TestScriptContent(context.Background(), rawName, code)
+			res := sources.ValidateScriptContent(context.Background(), rawName, code)
 			idleAdd(func() {
 				C.ui_widget_set_sensitive(testBtn, 1)
-				if err != nil {
-					setFeedback("Lỗi check: "+err.Error(), true)
+				if res.Err != nil {
+					setFeedback("Chưa đạt chuẩn: "+res.Err.Error(), true)
 					return
 				}
-				names := make([]string, 0, len(items))
-				for _, it := range items {
+				names := make([]string, 0, len(res.Items))
+				for _, it := range res.Items {
 					names = append(names, fmt.Sprintf("%s (%s→%s)", it.Name, model.DisplayVersion(it.InstalledVersion), model.DisplayVersion(it.LatestVersion)))
 				}
+				msg := fmt.Sprintf("Đạt chuẩn (%d app): %s", len(res.Items), strings.Join(names, ", "))
 				if len(names) == 0 {
-					setFeedback("Hợp lệ: trả về 0 ứng dụng (app chưa cài hoặc danh sách rỗng).", false)
-				} else {
-					setFeedback(fmt.Sprintf("Hợp lệ (%d app): %s", len(items), strings.Join(names, ", ")), false)
+					msg = "Đạt chuẩn: trả về 0 ứng dụng (app chưa cài hoặc danh sách rỗng)."
 				}
+				if len(res.Warnings) > 0 {
+					msg += " · Lưu ý: " + strings.Join(res.Warnings, "; ")
+				}
+				setFeedback(msg, false)
 			})
 		}()
 	})
@@ -1320,6 +1381,10 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 	connectPerm(saveBtn, "clicked", func() {
 		rawName := C.GoString(C.ui_editable_get_text(nameEntry))
 		code := getTextViewText(editor)
+		if _, err := sources.ValidateScriptSyntax(rawName, code); err != nil {
+			setFeedback("Chưa đạt chuẩn: "+err.Error(), true)
+			return
+		}
 		savedPath, err := sources.SaveScript(a.mgr.ScriptsDir(), rawName, code)
 		if err != nil {
 			setFeedback("Không thể lưu: "+err.Error(), true)
