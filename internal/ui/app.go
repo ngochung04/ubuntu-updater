@@ -177,10 +177,11 @@ func (a *App) buildUI() {
 	body := C.ui_box_new(0, 0)
 	C.ui_widget_set_vexpand(body, 1)
 
-	// Fixed Left Sidebar (232px, static widgets — never rebuilt or shifted on click)
+	// Fixed Left Sidebar (236px strictly locked — explicit hexpand=FALSE blocks child expansion in fullscreen)
 	sidebar := C.ui_box_new(1, 2)
 	addCSSClass(sidebar, "sidebar")
-	C.ui_widget_set_size_request(sidebar, 232, -1)
+	C.ui_widget_set_size_request(sidebar, 236, -1)
+	C.ui_widget_set_hexpand(sidebar, 0)
 
 	secViews := newLabel("CHẾ ĐỘ XEM")
 	C.ui_widget_set_halign(secViews, C.int(alignStart))
