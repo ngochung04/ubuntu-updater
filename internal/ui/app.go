@@ -65,7 +65,6 @@ type App struct {
 	dlProgText   *C.GtkWidget
 	dlProgPct    *C.GtkWidget
 	refreshBtn   *C.GtkWidget
-	aptRefBtn    *C.GtkWidget
 	selectAllBtn *C.GtkWidget
 	updateBtn    *C.GtkWidget
 	searchEntry  *C.GtkWidget
@@ -79,8 +78,6 @@ type App struct {
 	cntAll       *C.GtkWidget
 	cntManual    *C.GtkWidget
 	cntScripts   *C.GtkWidget
-	aptModeLbl   *C.GtkWidget
-	aptCacheLbl  *C.GtkWidget
 	listBox      *C.GtkWidget
 	logToggleBtn *C.GtkWidget
 	logClearBtn  *C.GtkWidget
@@ -134,7 +131,7 @@ func (a *App) buildUI() {
 			return true
 		case shortcutRefresh:
 			if !a.busy {
-				a.startScan()
+				a.startFullScan()
 			}
 			return true
 		case shortcutEscape:
@@ -149,9 +146,9 @@ func (a *App) buildUI() {
 	// HeaderBar: Left (Quét lại + spinner), Center (SearchEntry), Right (Chọn hết + Cập nhật)
 	hb := C.ui_header_bar_new()
 
-	a.refreshBtn = newIconLabelButton("view-refresh-symbolic", "Quét lại")
-	setTooltip(a.refreshBtn, "Quét lại toàn bộ ứng dụng trên máy (Ctrl+R)")
-	connectPerm(a.refreshBtn, "clicked", func() { a.startScan() })
+	a.refreshBtn = newIconLabelButton("view-refresh-symbolic", "Kiểm tra cập nhật")
+	setTooltip(a.refreshBtn, "Làm mới kho APT và quét đầy đủ toàn bộ ứng dụng (Ctrl+R)")
+	connectPerm(a.refreshBtn, "clicked", func() { a.startFullScan() })
 	C.ui_header_bar_pack_start(hb, a.refreshBtn)
 
 	a.spinner = C.ui_spinner_new()
@@ -237,28 +234,6 @@ func (a *App) buildUI() {
 	a.navScripts, a.cntScripts = makeFixedSidebarButton("document-edit-symbolic", "Quản lý Script", false)
 	connectPerm(a.navScripts, "clicked", func() { a.setFilter(filterScripts) })
 	C.ui_box_append(sidebar, a.navScripts)
-
-	sideSpacer := C.ui_box_new(1, 0)
-	C.ui_widget_set_vexpand(sideSpacer, 1)
-	C.ui_box_append(sidebar, sideSpacer)
-
-	// Bottom APT Status Card pinned at bottom of fixed sidebar
-	aptCard := C.ui_box_new(1, 3)
-	addCSSClass(aptCard, "apt-card")
-	a.aptModeLbl = newLabel("Kho APT: đang kiểm tra...")
-	C.ui_widget_set_halign(a.aptModeLbl, C.int(alignStart))
-	addCSSClass(a.aptModeLbl, "apt-card-title")
-	a.aptCacheLbl = newLabel("Cache: ...")
-	C.ui_widget_set_halign(a.aptCacheLbl, C.int(alignStart))
-	addCSSClass(a.aptCacheLbl, "apt-card-meta")
-	a.aptRefBtn = newIconLabelButton("view-refresh-symbolic", "Làm mới kho APT")
-	addCSSClass(a.aptRefBtn, "apt-refresh-btn")
-	setTooltip(a.aptRefBtn, "Chạy safe-apt update / apt-get update để kéo index mới nhất")
-	connectPerm(a.aptRefBtn, "clicked", func() { a.startRefreshAPT() })
-	C.ui_box_append(aptCard, a.aptModeLbl)
-	C.ui_box_append(aptCard, a.aptCacheLbl)
-	C.ui_box_append(aptCard, a.aptRefBtn)
-	C.ui_box_append(sidebar, aptCard)
 
 	C.ui_box_append(body, sidebar)
 
@@ -354,7 +329,7 @@ func (a *App) buildUI() {
 	C.ui_widget_set_hexpand(a.statusLbl, 1)
 	C.ui_box_append(statusBox, a.statusLbl)
 
-	hintLbl := newLabel("Ctrl+F Tìm kiếm · Ctrl+R Quét lại")
+	hintLbl := newLabel("Ctrl+F Tìm kiếm · Ctrl+R Kiểm tra cập nhật")
 	C.ui_widget_set_halign(hintLbl, C.int(alignEnd))
 	C.ui_box_append(statusBox, hintLbl)
 	C.ui_box_append(root, statusBox)
@@ -465,7 +440,6 @@ func (a *App) refreshLogToggleLabel() {
 func (a *App) setBusy(busy bool, msg string) {
 	a.busy = busy
 	C.ui_widget_set_sensitive(a.refreshBtn, b2i(!busy))
-	C.ui_widget_set_sensitive(a.aptRefBtn, b2i(!busy))
 	C.ui_spinner_set_running(a.spinner, b2i(busy))
 	C.ui_widget_set_visible(a.progressBar, b2i(busy))
 	if busy {
@@ -536,11 +510,21 @@ func (a *App) clearLog() {
 	a.refreshLogToggleLabel()
 }
 
+func (a *App) finishScan(report model.ScanReport) {
+	a.report = report
+	a.selected = make(map[string]bool)
+	a.setBusy(false, "")
+	a.updateStatus()
+	a.updateSidebarCounts()
+	a.renderList()
+	trimMemory()
+}
+
 func (a *App) startScan() {
 	if a.busy {
 		return
 	}
-	a.setBusy(true, "Đang quét song song tất cả các ứng dụng trên máy...")
+	a.setBusy(true, "Đang quét nhanh các ứng dụng trên máy...")
 	if len(a.report.Items) == 0 {
 		a.renderScanningPlaceholder()
 	}
@@ -549,15 +533,7 @@ func (a *App) startScan() {
 		report := a.mgr.ScanAll(context.Background())
 		runtime.GC()
 		debug.FreeOSMemory()
-		idleAdd(func() {
-			a.report = report
-			a.selected = make(map[string]bool)
-			a.setBusy(false, "")
-			a.updateStatusAndAPT()
-			a.updateSidebarCounts()
-			a.renderList()
-			trimMemory()
-		})
+		idleAdd(func() { a.finishScan(report) })
 	}()
 }
 
@@ -578,27 +554,26 @@ func (a *App) renderScanningPlaceholder() {
 	C.ui_box_append(a.listBox, box)
 }
 
-func (a *App) startRefreshAPT() {
+func (a *App) startFullScan() {
 	if a.busy {
 		return
 	}
 	a.clearLog()
-	a.setLogOpen(true)
-	a.setBusy(true, "Đang làm mới danh sách gói APT...")
+	a.setBusy(true, "Đang làm mới kho APT...")
 
 	go func() {
-		err := a.mgr.RefreshAPT(context.Background(), a.promptSudoPassword, a.appendLog)
+		if err := a.mgr.RefreshAPT(context.Background(), a.promptSudoPassword, a.appendLog); err != nil {
+			a.appendLog(fmt.Sprintf("[CẢNH BÁO] Bỏ qua làm mới APT (%v), tiếp tục quét các nguồn còn lại...", err))
+		} else {
+			a.appendLog("[XONG] Đã làm mới kho APT — đang quét toàn bộ ứng dụng...")
+		}
 		idleAdd(func() {
-			if err != nil {
-				a.appendLog(fmt.Sprintf("[LỖI] Làm mới APT thất bại: %v", err))
-				a.setBusy(false, fmt.Sprintf("Làm mới APT lỗi: %v", err))
-				a.renderList()
-				return
-			}
-			a.appendLog("[XONG] Đã làm mới kho APT — đang quét lại...")
-			a.busy = false
-			a.startScan()
+			setLabelText(a.statusLbl, "Đang quét đầy đủ toàn bộ ứng dụng trên máy...")
 		})
+		report := a.mgr.ScanAll(context.Background())
+		runtime.GC()
+		debug.FreeOSMemory()
+		idleAdd(func() { a.finishScan(report) })
 	}()
 }
 
@@ -706,21 +681,18 @@ func (a *App) promptSudoPassword() (string, bool) {
 	return r.pass, r.ok
 }
 
-func (a *App) updateStatusAndAPT() {
+func (a *App) updateStatus() {
 	aptMode := "apt"
 	if a.report.HasSafeApt {
 		aptMode = "safe-apt"
 	}
-	cacheStr := "không rõ"
-	if a.report.APTCacheTime != nil {
-		cacheStr = a.report.APTCacheTime.Format("15:04 · 02/01")
-	}
-	setLabelText(a.aptModeLbl, "Kho APT: "+aptMode)
-	setLabelText(a.aptCacheLbl, "Cache: "+cacheStr)
 
 	outdated := a.countByFilter(filterOutdated)
 	status := fmt.Sprintf("Đã quét %d ứng dụng trong %.1fs · %d bản cập nhật sẵn sàng",
 		len(a.report.Items), a.report.DurationSec, outdated)
+	if a.report.APTCacheTime != nil {
+		status += fmt.Sprintf(" · APT (%s): %s", aptMode, a.report.APTCacheTime.Format("15:04"))
+	}
 	if len(a.report.Errors) > 0 {
 		status += fmt.Sprintf(" · %d nguồn cảnh báo", len(a.report.Errors))
 	}
