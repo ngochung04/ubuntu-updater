@@ -58,10 +58,9 @@ type App struct {
 	sidebarViews *C.GtkWidget
 	sidebarSrcs  *C.GtkWidget
 	aptModeLbl   *C.GtkWidget
-	aptCacheLbl   *C.GtkWidget
-	listBox       *C.GtkWidget
-	summarySubLbl *C.GtkWidget
-	logToggleBtn  *C.GtkWidget
+	aptCacheLbl  *C.GtkWidget
+	listBox      *C.GtkWidget
+	logToggleBtn *C.GtkWidget
 	logClearBtn  *C.GtkWidget
 	logCopyBtn   *C.GtkWidget
 	logDrawer    *C.GtkWidget
@@ -224,7 +223,7 @@ func (a *App) buildUI() {
 	C.ui_scrolled_window_set_no_hscroll(scroll)
 	addCSSClass(scroll, "content-scroll")
 	a.listBox = C.ui_box_new(1, 2)
-	C.ui_widget_set_margins(a.listBox, 18, 18, 14, 18)
+	C.ui_widget_set_margins(a.listBox, 18, 18, 8, 18)
 	C.ui_scrolled_window_set_child(scroll, a.listBox)
 	C.ui_box_append(rightPane, scroll)
 
@@ -385,7 +384,6 @@ func (a *App) startScan() {
 }
 
 func (a *App) renderScanningPlaceholder() {
-	a.summarySubLbl = nil
 	C.ui_box_clear(a.listBox)
 	resetRowHandlers()
 	box := C.ui_box_new(1, 6)
@@ -739,10 +737,6 @@ func (a *App) refreshUpdateButton() {
 	}
 	setButtonLabel(a.updateBtn, fmt.Sprintf("Cập nhật đã chọn (%d)", count))
 	C.ui_widget_set_sensitive(a.updateBtn, b2i(!a.busy && count > 0))
-	if a.summarySubLbl != nil {
-		visible := a.visibleItems()
-		setLabelText(a.summarySubLbl, a.summarySubtitleText(visible))
-	}
 }
 
 func (a *App) visibleItems() []model.AppItem {
@@ -781,16 +775,10 @@ func (a *App) selectItems(items []model.AppItem, sel bool) {
 }
 
 func (a *App) renderList() {
-	a.summarySubLbl = nil
 	C.ui_box_clear(a.listBox)
 	resetRowHandlers()
 
 	items := a.visibleItems()
-
-	// Top summary banner (when scan has completed)
-	if len(a.report.Items) > 0 {
-		a.appendSummaryBanner(items)
-	}
 
 	if len(items) == 0 {
 		box := C.ui_box_new(1, 6)
@@ -825,10 +813,13 @@ func (a *App) renderList() {
 		byGroup[it.Group] = append(byGroup[it.Group], it)
 	}
 
-	for _, g := range groups {
+	for gi, g := range groups {
 		gItems := byGroup[g]
 		hdrRow := C.ui_box_new(0, 8)
 		addCSSClass(hdrRow, "group-header")
+		if gi == 0 {
+			addCSSClass(hdrRow, "group-header-first")
+		}
 		hdr := newLabel(strings.ToUpper(fmt.Sprintf("%s (%d)", g.Label(), len(gItems))))
 		C.ui_widget_set_halign(hdr, C.int(alignStart))
 		C.ui_widget_set_hexpand(hdr, 1)
@@ -869,92 +860,6 @@ func (a *App) renderList() {
 		}
 		C.ui_box_append(a.listBox, card)
 	}
-}
-
-func (a *App) summarySubtitleText(visible []model.AppItem) string {
-	updatableVis, selVis := 0, 0
-	for _, it := range visible {
-		if it.CanUpdate && !it.BlockedBySafeApt {
-			updatableVis++
-			if a.selected[it.ID] {
-				selVis++
-			}
-		}
-	}
-	switch a.filter {
-	case filterOutdated:
-		if len(visible) == 0 {
-			return fmt.Sprintf("Đã kiểm tra %d ứng dụng trên máy — không phát hiện bản mới.", len(a.report.Items))
-		}
-		return fmt.Sprintf("Đang chọn %d/%d mục hỗ trợ cập nhật tự động · Chỉ hỏi quyền sudo/pkexec một lần.", selVis, updatableVis)
-	case filterManualLocal:
-		return "Các CLI không có API check công khai (vẫn bấm Chạy update được) và gói .deb tự build cục bộ."
-	default:
-		return fmt.Sprintf("Trong đó có %d mục hỗ trợ cập nhật (đang chọn %d).", updatableVis, selVis)
-	}
-}
-
-func (a *App) appendSummaryBanner(visible []model.AppItem) {
-	updatableVis := 0
-	for _, it := range visible {
-		if it.CanUpdate && !it.BlockedBySafeApt {
-			updatableVis++
-		}
-	}
-
-	banner := C.ui_box_new(0, 12)
-	addCSSClass(banner, "summary-banner")
-	if a.filter == filterOutdated && len(visible) == 0 {
-		addCSSClass(banner, "summary-banner-ok")
-	}
-
-	textCol := C.ui_box_new(1, 2)
-	C.ui_widget_set_hexpand(textCol, 1)
-
-	var titleText string
-	switch a.filter {
-	case filterOutdated:
-		if len(visible) == 0 {
-			titleText = "Hệ thống đã cập nhật mới nhất"
-		} else {
-			titleText = fmt.Sprintf("%d bản cập nhật sẵn sàng", len(visible))
-		}
-	case filterManualLocal:
-		titleText = fmt.Sprintf("%d mục thủ công / cục bộ", len(visible))
-	default:
-		titleText = fmt.Sprintf("Đang hiển thị %d ứng dụng", len(visible))
-	}
-
-	tl := newLabel(titleText)
-	C.ui_widget_set_halign(tl, C.int(alignStart))
-	addCSSClass(tl, "summary-title")
-	sl := newLabel(a.summarySubtitleText(visible))
-	a.summarySubLbl = sl
-	C.ui_widget_set_halign(sl, C.int(alignStart))
-	addCSSClass(sl, "summary-sub")
-	C.ui_box_append(textCol, tl)
-	C.ui_box_append(textCol, sl)
-	C.ui_box_append(banner, textCol)
-
-	if updatableVis > 0 {
-		visCopy := visible
-		selAllBtn := newButton("Chọn hết")
-		addCSSClass(selAllBtn, "subtle-btn")
-		C.ui_widget_set_valign(selAllBtn, C.int(alignCenter))
-		C.ui_widget_set_sensitive(selAllBtn, b2i(!a.busy))
-		connectRow(selAllBtn, "clicked", func() { a.selectItems(visCopy, true) })
-
-		clearBtn := newButton("Bỏ chọn")
-		addCSSClass(clearBtn, "subtle-btn")
-		C.ui_widget_set_valign(clearBtn, C.int(alignCenter))
-		C.ui_widget_set_sensitive(clearBtn, b2i(!a.busy))
-		connectRow(clearBtn, "clicked", func() { a.selectItems(visCopy, false) })
-
-		C.ui_box_append(banner, selAllBtn)
-		C.ui_box_append(banner, clearBtn)
-	}
-
-	C.ui_box_append(a.listBox, banner)
 }
 
 func (a *App) buildRow(it model.AppItem, isLast bool) *C.GtkWidget {
