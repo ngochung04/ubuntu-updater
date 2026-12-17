@@ -78,6 +78,12 @@ func (m *Manager) ScanAll(ctx context.Context) model.ScanReport {
 		}()
 	}
 	wg.Wait()
+	if m.httpClient != nil {
+		m.httpClient.CloseIdleConnections()
+	}
+	if m.noRedirectClient != nil {
+		m.noRedirectClient.CloseIdleConnections()
+	}
 
 	sortItems(items)
 	sort.Slice(errors, func(i, j int) bool { return errors[i].Source < errors[j].Source })

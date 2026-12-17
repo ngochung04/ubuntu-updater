@@ -1,4 +1,5 @@
 #include "gtk_bridge.h"
+#include <malloc.h>
 
 extern void goSignalCallback(unsigned int id);
 extern gboolean goCloseRequestCallback(unsigned int id);
@@ -74,6 +75,10 @@ void ui_idle_add(unsigned int cb_id) {
 
 void ui_timeout_add(unsigned int ms, unsigned int cb_id) {
     g_timeout_add(ms, on_timeout_trampoline, GUINT_TO_POINTER(cb_id));
+}
+
+void ui_malloc_trim(void) {
+    malloc_trim(0);
 }
 
 GtkWidget *ui_app_window_new(GtkApplication *app, const char *title, int w, int h) {
@@ -342,6 +347,14 @@ void ui_text_view_clear(GtkWidget *tv) {
 
 void ui_text_view_append_line(GtkWidget *tv, const char *line) {
     GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv));
+    // Cap log buffer at 1200 lines so long sessions never grow unbounded.
+    int lines = gtk_text_buffer_get_line_count(buf);
+    if (lines > 1200) {
+        GtkTextIter start, cut;
+        gtk_text_buffer_get_start_iter(buf, &start);
+        gtk_text_buffer_get_iter_at_line(buf, &cut, lines - 1000);
+        gtk_text_buffer_delete(buf, &start, &cut);
+    }
     GtkTextIter end;
     gtk_text_buffer_get_end_iter(buf, &end);
     gtk_text_buffer_insert(buf, &end, line, -1);

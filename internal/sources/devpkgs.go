@@ -169,7 +169,7 @@ func (s *DevPkgsSource) Scan(ctx context.Context) ([]model.AppItem, error) {
 		return nil, nil
 	}
 
-	sem := make(chan struct{}, 8)
+	sem := make(chan struct{}, 4)
 	var (
 		mu    sync.Mutex
 		wg    sync.WaitGroup

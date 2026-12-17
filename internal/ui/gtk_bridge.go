@@ -2,7 +2,8 @@ package ui
 
 /*
 #cgo pkg-config: gtk4
-#cgo CFLAGS: -Wno-deprecated-declarations
+#cgo CFLAGS: -Os -Wno-deprecated-declarations
+#cgo LDFLAGS: -Wl,--as-needed
 #include <stdlib.h>
 #include "gtk_bridge.h"
 */
@@ -49,6 +50,17 @@ func regPerm(fn func()) C.uint {
 	permHandlers[id] = fn
 	cbMu.Unlock()
 	return C.uint(id)
+}
+
+func unregPerm(ids []C.uint) {
+	if len(ids) == 0 {
+		return
+	}
+	cbMu.Lock()
+	for _, id := range ids {
+		delete(permHandlers, uint32(id))
+	}
+	cbMu.Unlock()
 }
 
 func regSidebar(fn func()) C.uint {
@@ -252,8 +264,14 @@ func newIconLabelButton(icon, label string) *C.GtkWidget {
 	return w
 }
 
-func connectPerm(w *C.GtkWidget, sig string, fn func()) {
-	withCStr(sig, func(cs *C.char) { C.ui_connect_signal(w, cs, regPerm(fn)) })
+func connectPerm(w *C.GtkWidget, sig string, fn func()) C.uint {
+	id := regPerm(fn)
+	withCStr(sig, func(cs *C.char) { C.ui_connect_signal(w, cs, id) })
+	return id
+}
+
+func trimMemory() {
+	C.ui_malloc_trim()
 }
 
 func connectSidebar(w *C.GtkWidget, sig string, fn func()) {

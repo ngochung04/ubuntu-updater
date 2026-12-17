@@ -141,6 +141,7 @@ func (s *CLIToolsSource) Scan(ctx context.Context) ([]model.AppItem, error) {
 		s.checkManualCLI("herdr", "Herdr", "herdr update"),
 	}
 
+	sem := make(chan struct{}, 4)
 	var (
 		mu    sync.Mutex
 		wg    sync.WaitGroup
@@ -151,6 +152,8 @@ func (s *CLIToolsSource) Scan(ctx context.Context) ([]model.AppItem, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
 			res := fn(ctx)
 			if len(res) > 0 {
 				mu.Lock()

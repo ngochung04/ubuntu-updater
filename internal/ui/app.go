@@ -2,7 +2,8 @@ package ui
 
 /*
 #cgo pkg-config: gtk4
-#cgo CFLAGS: -Wno-deprecated-declarations
+#cgo CFLAGS: -Os -Wno-deprecated-declarations
+#cgo LDFLAGS: -Wl,--as-needed
 #include "gtk_bridge.h"
 */
 import "C"
@@ -13,6 +14,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 
@@ -46,8 +49,9 @@ type App struct {
 	favorites     map[string]bool
 	favoritesPath string
 	filter        filterMode
-	searchText  string
-	busy            bool
+	searchText    string
+	searchGen     uint64
+	busy          bool
 	pulseActive     bool
 	determinateProg bool
 	logOpen         bool
@@ -160,7 +164,14 @@ func (a *App) buildUI() {
 	addCSSClass(a.searchEntry, "search-bar")
 	connectPerm(a.searchEntry, "search-changed", func() {
 		a.searchText = strings.ToLower(strings.TrimSpace(C.GoString(C.ui_editable_get_text(a.searchEntry))))
-		a.renderList()
+		a.searchGen++
+		gen := a.searchGen
+		timeoutAdd(110, func() bool {
+			if a.searchGen == gen {
+				a.renderList()
+			}
+			return false
+		})
 	})
 	C.ui_header_bar_set_title_widget(hb, a.searchEntry)
 
@@ -536,6 +547,8 @@ func (a *App) startScan() {
 
 	go func() {
 		report := a.mgr.ScanAll(context.Background())
+		runtime.GC()
+		debug.FreeOSMemory()
 		idleAdd(func() {
 			a.report = report
 			a.selected = make(map[string]bool)
@@ -543,6 +556,7 @@ func (a *App) startScan() {
 			a.updateSidebarCounts()
 			a.renderList()
 			a.setBusy(false, "")
+			trimMemory()
 		})
 	}()
 }
@@ -662,19 +676,24 @@ func (a *App) promptSudoPassword() (string, bool) {
 		C.ui_box_append(btnRow, okBtn)
 		C.ui_box_append(box, btnRow)
 
+		var modalIDs []C.uint
 		submit := func() {
 			p := C.GoString(C.ui_editable_get_text(entry))
 			C.ui_window_close(dlg)
 			finish(p, p != "")
 		}
-		connectPerm(entry, "activate", submit)
-		connectPerm(okBtn, "clicked", submit)
-		connectPerm(cancelBtn, "clicked", func() {
-			C.ui_window_close(dlg)
-			finish("", false)
-		})
+		modalIDs = append(modalIDs,
+			connectPerm(entry, "activate", submit),
+			connectPerm(okBtn, "clicked", submit),
+			connectPerm(cancelBtn, "clicked", func() {
+				C.ui_window_close(dlg)
+				finish("", false)
+			}),
+		)
 		C.ui_window_connect_close_request(dlg, regClose(func() {
+			unregPerm(modalIDs)
 			finish("", false)
+			trimMemory()
 		}))
 
 		C.ui_window_set_child(dlg, box)
@@ -888,6 +907,7 @@ func (a *App) renderList() {
 	}
 	C.ui_box_append(a.listBox, card)
 	a.refreshUpdateButton()
+	trimMemory()
 }
 
 func (a *App) buildRow(it model.AppItem, isLast bool) *C.GtkWidget {
@@ -1279,6 +1299,7 @@ func (a *App) renderScriptsManager() {
 	}
 	C.ui_box_append(a.listBox, card)
 	a.refreshUpdateButton()
+	trimMemory()
 }
 
 func (a *App) runScriptCheckTest(sc sources.ScriptInfo) {
@@ -1360,7 +1381,8 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 	C.ui_widget_set_visible(guideCard, b2i(guideOpen))
 	C.ui_box_append(box, guideCard)
 
-	connectPerm(guideToggle, "clicked", func() {
+	var modalIDs []C.uint
+	modalIDs = append(modalIDs, connectPerm(guideToggle, "clicked", func() {
 		guideOpen = !guideOpen
 		C.ui_widget_set_visible(guideCard, b2i(guideOpen))
 		if guideOpen {
@@ -1368,7 +1390,7 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 		} else {
 			setButtonLabel(guideToggle, "▸ Chuẩn bắt buộc để script hoạt động với Ubuntu Updater")
 		}
-	})
+	}))
 
 	// Code editor
 	edScroll := C.ui_scrolled_window_new(1, 290)
@@ -1382,12 +1404,14 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 	C.ui_box_append(box, edScroll)
 
 	if isNew {
-		connectPerm(tplGitHubBtn, "clicked", func() {
-			withCStr(sources.TemplateGitHubRelease, func(cs *C.char) { C.ui_text_view_set_text(editor, cs) })
-		})
-		connectPerm(tplCLIBtn, "clicked", func() {
-			withCStr(sources.TemplateCLISelfUpdate, func(cs *C.char) { C.ui_text_view_set_text(editor, cs) })
-		})
+		modalIDs = append(modalIDs,
+			connectPerm(tplGitHubBtn, "clicked", func() {
+				withCStr(sources.TemplateGitHubRelease, func(cs *C.char) { C.ui_text_view_set_text(editor, cs) })
+			}),
+			connectPerm(tplCLIBtn, "clicked", func() {
+				withCStr(sources.TemplateCLISelfUpdate, func(cs *C.char) { C.ui_text_view_set_text(editor, cs) })
+			}),
+		)
 	}
 
 	// Inline feedback banner (hidden until test or error)
@@ -1427,60 +1451,65 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 	C.ui_box_append(btnRow, saveBtn)
 	C.ui_box_append(box, btnRow)
 
-	connectPerm(testBtn, "clicked", func() {
-		rawName := C.GoString(C.ui_editable_get_text(nameEntry))
-		if strings.TrimSpace(rawName) == "" {
-			rawName = "test.sh"
-		}
-		code := getTextViewText(editor)
-		C.ui_widget_set_sensitive(testBtn, 0)
-		setFeedback("Đang kiểm tra chuẩn & chạy thử check...", false)
-		go func() {
-			res := sources.ValidateScriptContent(context.Background(), rawName, code)
-			idleAdd(func() {
-				C.ui_widget_set_sensitive(testBtn, 1)
-				if res.Err != nil {
-					setFeedback("Chưa đạt chuẩn: "+res.Err.Error(), true)
-					return
-				}
-				names := make([]string, 0, len(res.Items))
-				for _, it := range res.Items {
-					names = append(names, fmt.Sprintf("%s (%s→%s)", it.Name, model.DisplayVersion(it.InstalledVersion), model.DisplayVersion(it.LatestVersion)))
-				}
-				msg := fmt.Sprintf("Đạt chuẩn (%d app): %s", len(res.Items), strings.Join(names, ", "))
-				if len(names) == 0 {
-					msg = "Đạt chuẩn: trả về 0 ứng dụng (app chưa cài hoặc danh sách rỗng)."
-				}
-				if len(res.Warnings) > 0 {
-					msg += " · Lưu ý: " + strings.Join(res.Warnings, "; ")
-				}
-				setFeedback(msg, false)
-			})
-		}()
-	})
+	modalIDs = append(modalIDs,
+		connectPerm(testBtn, "clicked", func() {
+			rawName := C.GoString(C.ui_editable_get_text(nameEntry))
+			if strings.TrimSpace(rawName) == "" {
+				rawName = "test.sh"
+			}
+			code := getTextViewText(editor)
+			C.ui_widget_set_sensitive(testBtn, 0)
+			setFeedback("Đang kiểm tra chuẩn & chạy thử check...", false)
+			go func() {
+				res := sources.ValidateScriptContent(context.Background(), rawName, code)
+				idleAdd(func() {
+					C.ui_widget_set_sensitive(testBtn, 1)
+					if res.Err != nil {
+						setFeedback("Chưa đạt chuẩn: "+res.Err.Error(), true)
+						return
+					}
+					names := make([]string, 0, len(res.Items))
+					for _, it := range res.Items {
+						names = append(names, fmt.Sprintf("%s (%s→%s)", it.Name, model.DisplayVersion(it.InstalledVersion), model.DisplayVersion(it.LatestVersion)))
+					}
+					msg := fmt.Sprintf("Đạt chuẩn (%d app): %s", len(res.Items), strings.Join(names, ", "))
+					if len(names) == 0 {
+						msg = "Đạt chuẩn: trả về 0 ứng dụng (app chưa cài hoặc danh sách rỗng)."
+					}
+					if len(res.Warnings) > 0 {
+						msg += " · Lưu ý: " + strings.Join(res.Warnings, "; ")
+					}
+					setFeedback(msg, false)
+				})
+			}()
+		}),
+		connectPerm(cancelBtn, "clicked", func() {
+			C.ui_window_close(dlg)
+		}),
+		connectPerm(saveBtn, "clicked", func() {
+			rawName := C.GoString(C.ui_editable_get_text(nameEntry))
+			code := getTextViewText(editor)
+			if _, err := sources.ValidateScriptSyntax(rawName, code); err != nil {
+				setFeedback("Chưa đạt chuẩn: "+err.Error(), true)
+				return
+			}
+			savedPath, err := sources.SaveScript(a.mgr.ScriptsDir(), rawName, code)
+			if err != nil {
+				setFeedback("Không thể lưu: "+err.Error(), true)
+				return
+			}
+			C.ui_window_close(dlg)
+			setLabelText(a.statusLbl, "Đã lưu script: "+savedPath)
+			a.updateSidebarCounts()
+			a.renderList()
+			a.startScan()
+		}),
+	)
 
-	connectPerm(cancelBtn, "clicked", func() {
-		C.ui_window_close(dlg)
-	})
-
-	connectPerm(saveBtn, "clicked", func() {
-		rawName := C.GoString(C.ui_editable_get_text(nameEntry))
-		code := getTextViewText(editor)
-		if _, err := sources.ValidateScriptSyntax(rawName, code); err != nil {
-			setFeedback("Chưa đạt chuẩn: "+err.Error(), true)
-			return
-		}
-		savedPath, err := sources.SaveScript(a.mgr.ScriptsDir(), rawName, code)
-		if err != nil {
-			setFeedback("Không thể lưu: "+err.Error(), true)
-			return
-		}
-		C.ui_window_close(dlg)
-		setLabelText(a.statusLbl, "Đã lưu script: "+savedPath)
-		a.updateSidebarCounts()
-		a.renderList()
-		a.startScan()
-	})
+	C.ui_window_connect_close_request(dlg, regClose(func() {
+		unregPerm(modalIDs)
+		trimMemory()
+	}))
 
 	C.ui_window_set_child(dlg, box)
 	C.ui_window_present(dlg)

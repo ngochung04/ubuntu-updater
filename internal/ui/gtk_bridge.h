@@ -10,6 +10,7 @@ void ui_app_connect_activate(GtkApplication *app, unsigned int cb_id);
 void ui_load_css(const char *css);
 void ui_idle_add(unsigned int cb_id);
 void ui_timeout_add(unsigned int ms, unsigned int cb_id);
+void ui_malloc_trim(void);
 
 GtkWidget *ui_app_window_new(GtkApplication *app, const char *title, int w, int h);
 GtkWidget *ui_modal_window_new(GtkWidget *parent, const char *title, int w, int h);
