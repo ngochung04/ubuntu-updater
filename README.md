@@ -17,14 +17,20 @@ Các script mặc định được nhúng sẵn trong binary (tự tạo khi ch�
 
 ## Cài đặt trên máy Ubuntu 24.04+ khác (chỉ cần 1 file binary ~2.4 MB)
 
-Tải `ubuntu-updater-linux-amd64` từ [GitHub Releases](https://github.com/ngochung04/ubuntu-updater/releases/latest) rồi chạy:
+Cài nhanh bằng 1 lệnh (tự tải bản mới nhất, kiểm tra SHA-256 và chạy `--install`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ngochung04/ubuntu-updater/master/install.sh | bash
+```
+
+Hoặc tải thủ công `ubuntu-updater-linux-amd64` từ [GitHub Releases](https://github.com/ngochung04/ubuntu-updater/releases/latest) rồi chạy:
 
 ```bash
 chmod +x ./ubuntu-updater-linux-amd64
 ./ubuntu-updater-linux-amd64 --install
 ```
 
-Lệnh `--install` tự copy binary vào `~/.local/bin/ubuntu-updater`, tạo shortcut menu ứng dụng và cài sẵn 4 script mặc định vào `~/.config/ubuntu-updater/scripts/` (không ghi đè script bạn đã chỉnh). Gỡ bỏ bằng `./ubuntu-updater --uninstall`.
+Lệnh `--install` tự copy binary vào `~/.local/bin/ubuntu-updater`, tạo shortcut menu ứng dụng và cài sẵn 4 script mặc định vào `~/.config/ubuntu-updater/scripts/` (không ghi đè script bạn đã chỉnh). Gỡ bỏ bằng `ubuntu-updater --uninstall`.
 
 ## Tự cập nhật & phát hành bản mới
 
