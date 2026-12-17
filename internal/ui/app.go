@@ -680,15 +680,15 @@ func (a *App) promptSudoPassword() (string, bool) {
 		var modalIDs []C.uint
 		submit := func() {
 			p := C.GoString(C.ui_editable_get_text(entry))
-			C.ui_window_close(dlg)
 			finish(p, p != "")
+			C.ui_window_close(dlg)
 		}
 		modalIDs = append(modalIDs,
 			connectPerm(entry, "activate", submit),
 			connectPerm(okBtn, "clicked", submit),
 			connectPerm(cancelBtn, "clicked", func() {
-				C.ui_window_close(dlg)
 				finish("", false)
+				C.ui_window_close(dlg)
 			}),
 		)
 		C.ui_window_connect_close_request(dlg, regClose(func() {
@@ -699,6 +699,7 @@ func (a *App) promptSudoPassword() (string, bool) {
 
 		C.ui_window_set_child(dlg, box)
 		C.ui_window_present(dlg)
+		C.ui_widget_grab_focus(entry)
 	})
 
 	r := <-ch
