@@ -67,6 +67,32 @@ func TestIsSafeAntigravityDir(t *testing.T) {
 	}
 }
 
+func TestAntigravityDesktopAndQuotedSpaceDetection(t *testing.T) {
+	home := t.TempDir()
+	ideDir := filepath.Join(home, "tools", "Antigravity IDE")
+	if err := os.MkdirAll(filepath.Join(ideDir, "resources"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ideDir, "antigravity-ide"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	desktopDir := filepath.Join(home, ".local", "share", "applications")
+	if err := os.MkdirAll(desktopDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	desktop := "[Desktop Entry]\nExec=\"" + filepath.Join(ideDir, "antigravity-ide") + "\" --no-sandbox %U\n"
+	if err := os.WriteFile(filepath.Join(desktopDir, "antigravity-ide.desktop"), []byte(desktop), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := DetectAntigravityFromDesktopDirs([]string{desktopDir}, "antigravity-ide", home); got != ideDir {
+		t.Fatalf("got %q, want %q", got, ideDir)
+	}
+	if got := DetectAntigravityFromDesktopDirs([]string{desktopDir}, "antigravity", home); got != "" {
+		t.Fatalf("antigravity-ide.desktop must not match antigravity, got %q", got)
+	}
+}
+
 func TestJetBrainsMappingAndJSON(t *testing.T) {
 	if got := JetBrainsAPICode("IU"); got != "IIU" {
 		t.Fatalf("got %q, want IIU", got)

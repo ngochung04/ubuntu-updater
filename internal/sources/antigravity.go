@@ -70,23 +70,23 @@ func (s *AntigravitySource) Scan(ctx context.Context) ([]model.AppItem, error) {
 	}
 
 	type resolved struct {
-		dest    string
-		binLink string
-		cur     string
-		pkgMgmt bool
-		found   bool
+		dest     string
+		cur      string
+		pkgMgmt  bool
+		writable bool
+		found    bool
 	}
 
 	foundAny := false
 	resolvedList := make([]resolved, len(products))
 	for i, p := range products {
-		dest, binLink, pkgMgmt, found := s.resolveProduct(p.dir, p.bin)
+		dest, pkgMgmt, writable, found := s.resolveProduct(p.dir, p.bin)
 		cur := ""
 		if found {
 			foundAny = true
 			cur = readAntigravityInstalledVersion(dest)
 		}
-		resolvedList[i] = resolved{dest: dest, binLink: binLink, cur: cur, pkgMgmt: pkgMgmt, found: found}
+		resolvedList[i] = resolved{dest: dest, cur: cur, pkgMgmt: pkgMgmt, writable: writable, found: found}
 	}
 	if !foundAny {
 		return nil, nil
@@ -120,7 +120,11 @@ func (s *AntigravitySource) Scan(ctx context.Context) ([]model.AppItem, error) {
 			detail = fmt.Sprintf("Gói hệ thống (%s) — cập nhật bằng APT", r.dest)
 		} else if model.IsNewerBase(r.cur, latest) {
 			status = model.StatusOutdated
-			canUpdate = true
+			if r.writable {
+				canUpdate = true
+			} else {
+				detail = fmt.Sprintf("%s (không có quyền ghi — giữ nguyên đường dẫn)", r.dest)
+			}
 		}
 		items = append(items, model.AppItem{
 			ID:               p.id,
@@ -137,7 +141,6 @@ func (s *AntigravitySource) Scan(ctx context.Context) ([]model.AppItem, error) {
 				"dir_name": p.dir,
 				"bin":      p.bin,
 				"dest":     r.dest,
-				"bin_link": r.binLink,
 				"url":      urls[i],
 				"latest":   latest,
 			},
@@ -204,18 +207,25 @@ func IsSafeAntigravityDir(dir, bin, home string) bool {
 	return false
 }
 
-func (s *AntigravitySource) resolveProduct(name, bin string) (dest, binLink string, pkgManaged, found bool) {
-	binLink = filepath.Join(s.home, ".local", "bin", bin)
+func (s *AntigravitySource) resolveProduct(name, bin string) (dest string, pkgManaged, writable, found bool) {
 	var detected string
 
 	// 1. Check PATH binary or wrapper script.
 	if cmdPath, err := exec.LookPath(bin); err == nil {
-		if d := detectAntigravityFromPathOrWrapper(cmdPath, bin, s.home); d != "" {
+		if d := DetectAntigravityFromPathOrWrapper(cmdPath, bin, s.home); d != "" {
 			detected = d
-			binLink = cmdPath
 		}
 	}
-	// 2. Check common user/system folders.
+	// 2. Check .desktop entries (read-only).
+	if detected == "" {
+		desktopDirs := []string{
+			filepath.Join(s.home, ".local", "share", "applications"),
+			"/usr/local/share/applications",
+			"/usr/share/applications",
+		}
+		detected = DetectAntigravityFromDesktopDirs(desktopDirs, bin, s.home)
+	}
+	// 3. Check common user/system folders.
 	if detected == "" {
 		bases := []string{
 			filepath.Join(s.home, "Applications"),
@@ -246,35 +256,97 @@ func (s *AntigravitySource) resolveProduct(name, bin string) (dest, binLink stri
 	}
 
 	if detected == "" {
-		return filepath.Join(s.home, "Applications", name), binLink, false, false
+		return "", false, false, false
 	}
 	if isAntigravityPkgManaged(detected, bin) {
-		return detected, binLink, true, true
+		return detected, true, false, true
 	}
-	return detected, binLink, false, true
+	w := isWritableDir(detected) && isWritableDir(filepath.Dir(detected))
+	return detected, false, w, true
 }
 
-func detectAntigravityFromPathOrWrapper(path, bin, home string) string {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		dir := filepath.Dir(real)
-		if IsSafeAntigravityDir(dir, bin, home) {
-			return dir
-		}
-		if filepath.Base(dir) == "bin" {
-			parent := filepath.Dir(dir)
-			if IsSafeAntigravityDir(parent, bin, home) {
-				return parent
+func ExtractAntigravityBinPaths(bin, text string) []string {
+	qbin := regexp.QuoteMeta(bin)
+	patterns := []*regexp.Regexp{
+		regexp.MustCompile(`"(/[^"\r\n]+/(?:bin/)?` + qbin + `)"`),
+		regexp.MustCompile(`'(/[^'\r\n]+/(?:bin/)?` + qbin + `)'`),
+		regexp.MustCompile(`(?:^|[\s=])(/[^"'\s]+/(?:bin/)?` + qbin + `)(?:[\s]|$)`),
+	}
+	var out []string
+	seen := make(map[string]bool)
+	for _, re := range patterns {
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			if len(m) >= 2 && !seen[m[1]] {
+				seen[m[1]] = true
+				out = append(out, m[1])
 			}
 		}
-		// Inspect small shebang wrapper scripts.
-		if info, err := os.Stat(real); err == nil && info.Size() <= 65536 {
-			if raw, err := os.ReadFile(real); err == nil && strings.HasPrefix(string(raw), "#!") {
-				re := regexp.MustCompile(`(/[^"'\s]+/(?:bin/)?` + regexp.QuoteMeta(bin) + `)`)
-				for _, m := range re.FindAllStringSubmatch(string(raw), -1) {
-					if r2, err := filepath.EvalSymlinks(m[1]); err == nil {
-						d2 := filepath.Dir(r2)
-						if IsSafeAntigravityDir(d2, bin, home) {
-							return d2
+	}
+	return out
+}
+
+func candidateFromAntigravityBinPath(p, bin, home string) string {
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return ""
+	}
+	dir := filepath.Dir(real)
+	if IsSafeAntigravityDir(dir, bin, home) {
+		return dir
+	}
+	if filepath.Base(dir) == "bin" {
+		parent := filepath.Dir(dir)
+		if IsSafeAntigravityDir(parent, bin, home) {
+			return parent
+		}
+	}
+	return ""
+}
+
+func DetectAntigravityFromPathOrWrapper(path, bin, home string) string {
+	if found := candidateFromAntigravityBinPath(path, bin, home); found != "" {
+		return found
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return ""
+	}
+	// Inspect small shebang wrapper scripts (supporting quoted paths with spaces).
+	if info, err := os.Stat(real); err == nil && info.Size() <= 65536 {
+		if raw, err := os.ReadFile(real); err == nil && strings.HasPrefix(string(raw), "#!") {
+			for _, match := range ExtractAntigravityBinPaths(bin, string(raw)) {
+				if found := candidateFromAntigravityBinPath(match, bin, home); found != "" {
+					return found
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func DetectAntigravityFromDesktopDirs(dirs []string, bin, home string) string {
+	for _, dir := range dirs {
+		matches, err := filepath.Glob(filepath.Join(dir, "*.desktop"))
+		if err != nil {
+			continue
+		}
+		for _, f := range matches {
+			raw, err := os.ReadFile(f)
+			if err != nil || !strings.Contains(string(raw), bin) {
+				continue
+			}
+			for _, line := range strings.Split(string(raw), "\n") {
+				if strings.HasPrefix(line, "Exec=") {
+					for _, p := range ExtractAntigravityBinPaths(bin, line[5:]) {
+						if found := DetectAntigravityFromPathOrWrapper(p, bin, home); found != "" {
+							return found
+						}
+					}
+				} else if strings.HasPrefix(line, "Path=") {
+					p := strings.Trim(strings.TrimSpace(line[5:]), `"'`)
+					if IsSafeAntigravityDir(p, bin, home) {
+						if real, err := filepath.EvalSymlinks(p); err == nil {
+							return real
 						}
 					}
 				}
@@ -304,7 +376,6 @@ func UpdateAntigravity(ctx context.Context, client *http.Client, item model.AppI
 	home, _ := os.UserHomeDir()
 	dest := item.Meta["dest"]
 	bin := item.Meta["bin"]
-	binLink := item.Meta["bin_link"]
 	url := item.Meta["url"]
 	latest := item.Meta["latest"]
 
@@ -312,10 +383,7 @@ func UpdateAntigravity(ctx context.Context, client *http.Client, item model.AppI
 		return fmt.Errorf("thiếu thông tin cài đặt Antigravity")
 	}
 	if !IsSafeAntigravityDir(dest, bin, home) {
-		// Allow fresh install into ~/Applications/<name>, forbid unsafe roots.
-		if dest == "/" || dest == home || dest == "/opt" || dest == "/usr" || dest == "/usr/local" {
-			return fmt.Errorf("đường dẫn cài đặt không an toàn: %s", dest)
-		}
+		return fmt.Errorf("chỉ cập nhật tại chỗ thư mục đã cài hợp lệ (không tự đổi đường dẫn): %s", dest)
 	}
 
 	tmpDir, err := os.MkdirTemp("", "ubuntu-updater-ag-*")
@@ -363,49 +431,22 @@ func UpdateAntigravity(ctx context.Context, client *http.Client, item model.AppI
 		return fmt.Errorf("không thấy file chạy %s trong gói tải về", bin)
 	}
 
-	// Atomic-ish swap with backup rollback.
+	// Strictly in-place swap with backup rollback; never modifies PATH or symlinks.
 	backup := dest + ".bak-updater"
 	_ = os.RemoveAll(backup)
-	hadOld := false
-	if _, err := os.Stat(dest); err == nil {
-		if err := os.Rename(dest, backup); err != nil {
-			return fmt.Errorf("không thể sao lưu bản cũ: %w", err)
-		}
-		hadOld = true
-	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		if hadOld {
-			_ = os.Rename(backup, dest)
-		}
-		return err
+	if err := os.Rename(dest, backup); err != nil {
+		return fmt.Errorf("không thể sao lưu bản cũ: %w", err)
 	}
 	if err := moveDir(extracted, dest); err != nil {
-		if hadOld {
-			_ = os.RemoveAll(dest)
-			_ = os.Rename(backup, dest)
-		}
+		_ = os.RemoveAll(dest)
+		_ = os.Rename(backup, dest)
 		return err
 	}
-	if hadOld {
-		_ = os.RemoveAll(backup)
-	}
+	_ = os.RemoveAll(backup)
 
 	_ = os.WriteFile(filepath.Join(dest, ".installed-version"), []byte(latest+"\n"), 0o644)
-
-	// Preserve existing non-symlink wrapper script; update symlink otherwise.
-	if binLink != "" {
-		if info, err := os.Lstat(binLink); err == nil && info.Mode()&os.ModeSymlink == 0 {
-			if logFn != nil {
-				logFn(fmt.Sprintf("Đã cài %s vào %s (giữ nguyên wrapper %s)", item.Name, dest, binLink))
-			}
-		} else {
-			_ = os.MkdirAll(filepath.Dir(binLink), 0o755)
-			_ = os.Remove(binLink)
-			_ = os.Symlink(filepath.Join(dest, bin), binLink)
-			if logFn != nil {
-				logFn(fmt.Sprintf("Đã cập nhật symlink %s -> %s", binLink, filepath.Join(dest, bin)))
-			}
-		}
+	if logFn != nil {
+		logFn(fmt.Sprintf("Đã cập nhật tại chỗ %s (%s) — giữ nguyên toàn bộ đường dẫn & symlink hiện có.", item.Name, dest))
 	}
 	return nil
 }
