@@ -552,10 +552,10 @@ func (a *App) startScan() {
 		idleAdd(func() {
 			a.report = report
 			a.selected = make(map[string]bool)
+			a.setBusy(false, "")
 			a.updateStatusAndAPT()
 			a.updateSidebarCounts()
 			a.renderList()
-			a.setBusy(false, "")
 			trimMemory()
 		})
 	}()
@@ -592,6 +592,7 @@ func (a *App) startRefreshAPT() {
 			if err != nil {
 				a.appendLog(fmt.Sprintf("[LỖI] Làm mới APT thất bại: %v", err))
 				a.setBusy(false, fmt.Sprintf("Làm mới APT lỗi: %v", err))
+				a.renderList()
 				return
 			}
 			a.appendLog("[XONG] Đã làm mới kho APT — đang quét lại...")
