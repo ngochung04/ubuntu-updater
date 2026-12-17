@@ -59,3 +59,18 @@ func TestIsNewerBaseAntigravity(t *testing.T) {
 		t.Fatal("2.7.0 should be newer than 2.6.0")
 	}
 }
+
+func TestDisplayVersion(t *testing.T) {
+	cases := map[string]string{
+		"2.41.1-6030960702128128":        "2.41.1",
+		"5:29.10.2-1~ubuntu24.04~noble":  "29.10.2",
+		"0+git.b31ceab-sdk0+git.0b74af0": "0+gi…+git.0b74af0",
+		"162.0.1-1":                      "162.0.1-1",
+		"":                               "không rõ",
+	}
+	for in, want := range cases {
+		if got := DisplayVersion(in); got != want {
+			t.Errorf("DisplayVersion(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

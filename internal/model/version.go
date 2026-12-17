@@ -134,3 +134,45 @@ func IsNewerBase(installed, latest string) bool {
 	}
 	return CompareVersions(BaseVersion(installed), BaseVersion(latest)) < 0
 }
+
+// DisplayVersion shortens noisy build suffixes and long git hashes for clean UI display
+// while keeping full versions available in tooltips.
+func DisplayVersion(v string) string {
+	s := strings.TrimSpace(v)
+	if s == "" {
+		return "không rõ"
+	}
+	// Antigravity-style long numeric build suffix: 2.41.1-6030960702128128 -> 2.41.1
+	if idx := strings.Index(s, "-"); idx > 0 {
+		suffix := s[idx+1:]
+		if len(suffix) >= 8 && isAllDigits(suffix) {
+			return s[:idx]
+		}
+	}
+	// Long Ubuntu/Snap git strings: 0+git.b31ceab-sdk0+git.0b74af0 -> 0+git.0b74af0
+	if len(s) > 20 {
+		if idx := strings.LastIndex(s, "+git."); idx > 0 {
+			tail := s[idx:]
+			if len(tail) <= 16 {
+				return s[:min(4, idx)] + "…" + tail
+			}
+		}
+		// Debian distro revision: 5:29.10.2-1~ubuntu24.04~noble -> 29.10.2
+		if strings.Contains(s, "~ubuntu") || strings.Contains(s, "ubuntu") {
+			if stripped := StripDebRevision(s); stripped != "" && len(stripped) < len(s) {
+				return stripped
+			}
+		}
+		return s[:17] + "…"
+	}
+	return s
+}
+
+func isAllDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
+}

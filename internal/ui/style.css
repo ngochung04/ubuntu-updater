@@ -1,30 +1,228 @@
-.toolbar-row {
-  padding: 8px 12px;
-  border-bottom: 1px solid alpha(@theme_fg_color, 0.10);
+/* Global / Header */
+.search-bar {
+  min-width: 320px;
+}
+
+.primary-cta {
+  padding: 5px 14px;
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+.slim-progress trough {
+  min-height: 3px;
+  border-radius: 0;
+  border: none;
+  background-color: alpha(@theme_fg_color, 0.08);
+}
+
+.slim-progress progress {
+  min-height: 3px;
+  border-radius: 0;
+  background-color: #e95420;
+}
+
+/* Sidebar */
+.sidebar {
+  background-color: alpha(@theme_fg_color, 0.032);
+  border-right: 1px solid alpha(@theme_fg_color, 0.10);
+  padding: 12px 10px 10px 10px;
+}
+
+.sidebar-section {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.55;
+  margin-top: 10px;
+  margin-bottom: 4px;
+  margin-left: 8px;
+}
+
+.sidebar-section-first {
+  margin-top: 2px;
+}
+
+.sidebar-btn {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin-bottom: 2px;
+}
+
+.sidebar-btn:hover {
+  background-color: alpha(@theme_fg_color, 0.06);
+}
+
+.sidebar-btn-active {
+  background-color: alpha(#e95420, 0.14);
+  color: #c84014;
+  font-weight: 600;
+}
+
+.sidebar-btn-active:hover {
+  background-color: alpha(#e95420, 0.19);
+}
+
+.sidebar-count {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background-color: alpha(@theme_fg_color, 0.08);
+  opacity: 0.85;
+}
+
+.sidebar-btn-active .sidebar-count {
+  background-color: alpha(#e95420, 0.22);
+  color: #c84014;
+  opacity: 1.0;
+}
+
+.apt-card {
+  background-color: @theme_base_color;
+  border: 1px solid alpha(@theme_fg_color, 0.11);
+  border-radius: 10px;
+  padding: 10px;
+  margin-top: 8px;
+}
+
+.apt-card-title {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.apt-card-meta {
+  font-size: 11px;
+  opacity: 0.68;
+}
+
+.apt-refresh-btn {
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+/* Main Content */
+.content-scroll {
+  background-color: transparent;
+}
+
+.summary-banner {
+  background-color: alpha(#e95420, 0.08);
+  border: 1px solid alpha(#e95420, 0.22);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 6px;
+}
+
+.summary-banner-ok {
+  background-color: alpha(#26a269, 0.09);
+  border: 1px solid alpha(#26a269, 0.24);
+}
+
+.summary-title {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.summary-sub {
+  font-size: 12px;
+  opacity: 0.74;
+}
+
+.subtle-btn {
+  background-color: transparent;
+  background-image: none;
+  border: 1px solid alpha(@theme_fg_color, 0.15);
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.subtle-btn:hover {
+  background-color: alpha(@theme_fg_color, 0.06);
+}
+
+.group-header {
+  margin-top: 12px;
+  margin-bottom: 5px;
+  margin-left: 2px;
+  margin-right: 2px;
 }
 
 .group-title {
   font-weight: 700;
-  font-size: 13px;
+  font-size: 12px;
+  opacity: 0.68;
+}
+
+.group-action-btn {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
   opacity: 0.72;
-  margin-top: 12px;
-  margin-bottom: 4px;
-  margin-left: 4px;
+}
+
+.group-action-btn:hover {
+  background-color: alpha(@theme_fg_color, 0.07);
+  opacity: 1.0;
 }
 
 .group-card {
-  background-color: alpha(@theme_fg_color, 0.035);
-  border: 1px solid alpha(@theme_fg_color, 0.10);
-  border-radius: 10px;
+  background-color: @theme_base_color;
+  border: 1px solid alpha(@theme_fg_color, 0.11);
+  border-radius: 11px;
+  box-shadow: 0 1px 2px alpha(#000000, 0.04);
 }
 
 .app-row {
-  padding: 9px 12px;
+  padding: 10px 14px;
   border-bottom: 1px solid alpha(@theme_fg_color, 0.07);
 }
 
 .app-row-last {
   border-bottom: none;
+}
+
+.app-row:hover {
+  background-color: alpha(@theme_fg_color, 0.025);
+}
+
+.row-icon-wrap {
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 8px;
+  background-color: alpha(@theme_fg_color, 0.06);
+  padding: 6px;
+}
+
+.row-icon-manual_deb {
+  background-color: alpha(#9141ac, 0.12);
+  color: #813d9c;
+}
+
+.row-icon-cli {
+  background-color: alpha(#1c71d8, 0.12);
+  color: #1a5fb4;
+}
+
+.row-icon-dev_pkg {
+  background-color: alpha(#26a269, 0.12);
+  color: #1d8354;
+}
+
+.row-icon-system {
+  background-color: alpha(#e95420, 0.12);
+  color: #c84014;
 }
 
 .app-name {
@@ -34,68 +232,120 @@
 
 .app-detail {
   font-size: 12px;
+  opacity: 0.65;
+}
+
+/* Source Chips */
+.source-chip {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background-color: alpha(@theme_fg_color, 0.08);
+  opacity: 0.85;
+}
+
+.src-antigravity { background-color: alpha(#9141ac, 0.14); color: #7a2e98; }
+.src-local-deb   { background-color: alpha(#e5a50a, 0.18); color: #9c6b00; }
+.src-jetbrains   { background-color: alpha(#c01c28, 0.12); color: #a51d2d; }
+.src-cli         { background-color: alpha(#1c71d8, 0.13); color: #1a5fb4; }
+.src-bun         { background-color: alpha(#c64600, 0.13); color: #a83c00; }
+.src-npm         { background-color: alpha(#c01c28, 0.12); color: #a51d2d; }
+.src-python      { background-color: alpha(#26a269, 0.14); color: #1b7e4f; }
+.src-snap        { background-color: alpha(#0d7a7a, 0.14); color: #0a6363; }
+.src-apt         { background-color: alpha(#e95420, 0.14); color: #c84014; }
+
+/* Version Diff */
+.ver-current {
+  font-family: monospace;
+  font-size: 12px;
   opacity: 0.68;
 }
 
-.source-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background-color: alpha(@theme_fg_color, 0.09);
-  opacity: 0.85;
+.ver-arrow {
+  font-size: 12px;
+  opacity: 0.45;
 }
 
 .ver-pill {
   font-family: monospace;
   font-size: 12px;
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: 3px 9px;
+  border-radius: 7px;
   background-color: alpha(@theme_fg_color, 0.07);
 }
 
 .ver-outdated {
-  background-color: alpha(#e95420, 0.16);
-  color: #e95420;
+  background-color: alpha(#e95420, 0.14);
+  color: #c84014;
   font-weight: 700;
 }
 
 .ver-uptodate {
-  background-color: alpha(#26a269, 0.14);
-  color: #26a269;
+  background-color: alpha(#26a269, 0.13);
+  color: #1c7f51;
 }
 
 .ver-manual {
-  background-color: alpha(#1c71d8, 0.14);
-  color: #1c71d8;
+  background-color: alpha(#1c71d8, 0.13);
+  color: #1a5fb4;
 }
 
 .ver-blocked {
   background-color: alpha(#c01c28, 0.14);
-  color: #c01c28;
+  color: #a51d2d;
   font-weight: 600;
 }
 
-.log-box {
-  border-top: 1px solid alpha(@theme_fg_color, 0.12);
-  padding: 6px 12px 8px 12px;
+.row-action-btn {
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 12px;
 }
 
-.log-view {
+/* Dark Terminal Log Drawer */
+.log-bar {
+  border-top: 1px solid alpha(@theme_fg_color, 0.11);
+  background-color: alpha(@theme_fg_color, 0.025);
+  padding: 5px 12px;
+}
+
+.log-drawer {
+  background-color: #1a1b20;
+  border-top: 1px solid alpha(#000000, 0.25);
+  padding: 6px 10px 8px 10px;
+}
+
+.log-view,
+.log-view text {
+  background-color: #1a1b20;
+  color: #e2e6f0;
   font-family: monospace;
   font-size: 12px;
-  padding: 6px;
 }
 
+/* Status bar */
 .status-bar {
-  padding: 6px 12px;
+  padding: 6px 14px;
   border-top: 1px solid alpha(@theme_fg_color, 0.10);
-  font-size: 12px;
+  background-color: alpha(@theme_fg_color, 0.02);
+  font-size: 11px;
   opacity: 0.78;
 }
 
-.empty-state {
-  font-size: 14px;
-  opacity: 0.65;
-  margin-top: 48px;
+/* Empty state */
+.empty-box {
+  margin-top: 56px;
+}
+
+.empty-title {
+  font-size: 16px;
+  font-weight: 700;
+  opacity: 0.78;
+  margin-top: 8px;
+}
+
+.empty-sub {
+  font-size: 13px;
+  opacity: 0.58;
 }

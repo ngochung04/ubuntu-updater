@@ -18,6 +18,7 @@ func (s *SnapSource) Name() string { return "snap" }
 type snapEntry struct {
 	Name    string
 	Version string
+	Rev     string
 }
 
 func ParseSnapList(output string) []snapEntry {
@@ -33,7 +34,11 @@ func ParseSnapList(output string) []snapEntry {
 		}
 		fields := strings.Fields(line)
 		if len(fields) >= 2 && fields[0] != "Name" {
-			out = append(out, snapEntry{Name: fields[0], Version: fields[1]})
+			rev := ""
+			if len(fields) >= 3 {
+				rev = fields[2]
+			}
+			out = append(out, snapEntry{Name: fields[0], Version: fields[1], Rev: rev})
 		}
 	}
 	return out
@@ -67,20 +72,28 @@ func (s *SnapSource) Scan(ctx context.Context) ([]model.AppItem, error) {
 	refCmd := exec.CommandContext(ctx, "snap", "refresh", "--list")
 	refCmd.Env = append(os.Environ(), "LC_ALL=C")
 	refOut, _ := refCmd.CombinedOutput()
-	refreshMap := make(map[string]string)
+	refreshMap := make(map[string]snapEntry)
 	for _, r := range ParseSnapList(string(refOut)) {
-		refreshMap[r.Name] = r.Version
+		refreshMap[r.Name] = r
 	}
 
 	var items []model.AppItem
 	for _, inst := range installed {
-		if newVer, ok := refreshMap[inst.Name]; ok {
+		if ref, ok := refreshMap[inst.Name]; ok {
+			curVer := inst.Version
+			newVer := ref.Version
+			if curVer == newVer && ref.Rev != "" {
+				if inst.Rev != "" {
+					curVer = inst.Version + " (r" + inst.Rev + ")"
+				}
+				newVer = ref.Version + " (r" + ref.Rev + ")"
+			}
 			items = append(items, model.AppItem{
 				ID:               "snap:" + inst.Name,
 				Name:             inst.Name,
 				Group:            model.GroupSystem,
 				Source:           "snap",
-				InstalledVersion: inst.Version,
+				InstalledVersion: curVer,
 				LatestVersion:    newVer,
 				Status:           model.StatusOutdated,
 				CanUpdate:        true,

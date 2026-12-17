@@ -18,18 +18,28 @@ const (
 	alignEnd    = int(C.GTK_ALIGN_END)
 	alignCenter = int(C.GTK_ALIGN_CENTER)
 
-	rowCallbackBase uint32 = 1_000_000
+	shortcutSearch  = 1
+	shortcutRefresh = 2
+	shortcutEscape  = 3
+
+	rowCallbackBase     uint32 = 1_000_000
+	sidebarCallbackBase uint32 = 500_000
 )
 
 var (
-	cbMu          sync.Mutex
-	nextPermID    uint32 = 1
-	nextRowID     uint32 = rowCallbackBase
-	nextIdleID    uint32 = 1
-	permHandlers         = make(map[uint32]func())
-	rowHandlers          = make(map[uint32]func())
-	closeHandlers        = make(map[uint32]func())
-	idleHandlers         = make(map[uint32]func())
+	cbMu             sync.Mutex
+	nextPermID       uint32 = 1
+	nextSidebarID    uint32 = sidebarCallbackBase
+	nextRowID        uint32 = rowCallbackBase
+	nextIdleID       uint32 = 1
+	nextTimeoutID    uint32 = 1
+	permHandlers            = make(map[uint32]func())
+	sidebarHandlers         = make(map[uint32]func())
+	rowHandlers             = make(map[uint32]func())
+	closeHandlers           = make(map[uint32]func())
+	idleHandlers            = make(map[uint32]func())
+	timeoutHandlers         = make(map[uint32]func() bool)
+	shortcutHandlers        = make(map[uint32]func(int) bool)
 )
 
 func regPerm(fn func()) C.uint {
@@ -39,6 +49,22 @@ func regPerm(fn func()) C.uint {
 	permHandlers[id] = fn
 	cbMu.Unlock()
 	return C.uint(id)
+}
+
+func regSidebar(fn func()) C.uint {
+	cbMu.Lock()
+	id := nextSidebarID
+	nextSidebarID++
+	sidebarHandlers[id] = fn
+	cbMu.Unlock()
+	return C.uint(id)
+}
+
+func resetSidebarHandlers() {
+	cbMu.Lock()
+	sidebarHandlers = make(map[uint32]func())
+	nextSidebarID = sidebarCallbackBase
+	cbMu.Unlock()
 }
 
 func regRow(fn func()) C.uint {
@@ -66,6 +92,15 @@ func regClose(fn func()) C.uint {
 	return C.uint(id)
 }
 
+func regShortcut(fn func(int) bool) C.uint {
+	cbMu.Lock()
+	id := nextPermID
+	nextPermID++
+	shortcutHandlers[id] = fn
+	cbMu.Unlock()
+	return C.uint(id)
+}
+
 func idleAdd(fn func()) {
 	cbMu.Lock()
 	id := nextIdleID
@@ -75,14 +110,26 @@ func idleAdd(fn func()) {
 	C.ui_idle_add(C.uint(id))
 }
 
+func timeoutAdd(ms uint32, fn func() bool) {
+	cbMu.Lock()
+	id := nextTimeoutID
+	nextTimeoutID++
+	timeoutHandlers[id] = fn
+	cbMu.Unlock()
+	C.ui_timeout_add(C.uint(ms), C.uint(id))
+}
+
 //export goSignalCallback
 func goSignalCallback(id C.uint) {
 	uid := uint32(id)
 	cbMu.Lock()
 	var fn func()
-	if uid >= rowCallbackBase {
+	switch {
+	case uid >= rowCallbackBase:
 		fn = rowHandlers[uid]
-	} else {
+	case uid >= sidebarCallbackBase:
+		fn = sidebarHandlers[uid]
+	default:
 		fn = permHandlers[uid]
 	}
 	cbMu.Unlock()
@@ -117,6 +164,33 @@ func goIdleCallback(id C.uint) C.gboolean {
 	return C.G_SOURCE_REMOVE
 }
 
+//export goTimeoutCallback
+func goTimeoutCallback(id C.uint) C.gboolean {
+	uid := uint32(id)
+	cbMu.Lock()
+	fn := timeoutHandlers[uid]
+	cbMu.Unlock()
+	if fn != nil && fn() {
+		return C.G_SOURCE_CONTINUE
+	}
+	cbMu.Lock()
+	delete(timeoutHandlers, uid)
+	cbMu.Unlock()
+	return C.G_SOURCE_REMOVE
+}
+
+//export goShortcutCallback
+func goShortcutCallback(id C.uint, action C.int) C.gboolean {
+	uid := uint32(id)
+	cbMu.Lock()
+	fn := shortcutHandlers[uid]
+	cbMu.Unlock()
+	if fn != nil && fn(int(action)) {
+		return C.TRUE
+	}
+	return C.FALSE
+}
+
 func withCStr(s string, fn func(*C.char)) {
 	cs := C.CString(s)
 	defer C.free(unsafe.Pointer(cs))
@@ -130,18 +204,16 @@ func b2i(b bool) C.int {
 	return 0
 }
 
-func newStringList(items []string) *C.GtkStringList {
-	list := C.ui_string_list_new()
-	for _, s := range items {
-		withCStr(s, func(cs *C.char) {
-			C.ui_string_list_append(list, cs)
-		})
-	}
-	return list
-}
-
 func addCSSClass(w *C.GtkWidget, cls string) {
 	withCStr(cls, func(cs *C.char) { C.ui_widget_add_css_class(w, cs) })
+}
+
+func removeCSSClass(w *C.GtkWidget, cls string) {
+	withCStr(cls, func(cs *C.char) { C.ui_widget_remove_css_class(w, cs) })
+}
+
+func setTooltip(w *C.GtkWidget, tip string) {
+	withCStr(tip, func(cs *C.char) { C.ui_widget_set_tooltip(w, cs) })
 }
 
 func setLabelText(lbl *C.GtkWidget, text string) {
@@ -158,20 +230,34 @@ func newLabel(text string) *C.GtkWidget {
 	return w
 }
 
+func newIcon(name string, px int) *C.GtkWidget {
+	var w *C.GtkWidget
+	withCStr(name, func(cs *C.char) { w = C.ui_icon_new(cs, C.int(px)) })
+	return w
+}
+
 func newButton(label string) *C.GtkWidget {
 	var w *C.GtkWidget
 	withCStr(label, func(cs *C.char) { w = C.ui_button_new(cs) })
 	return w
 }
 
-func newToggleButton(label string) *C.GtkWidget {
+func newIconLabelButton(icon, label string) *C.GtkWidget {
 	var w *C.GtkWidget
-	withCStr(label, func(cs *C.char) { w = C.ui_toggle_button_new(cs) })
+	withCStr(icon, func(ci *C.char) {
+		withCStr(label, func(cl *C.char) {
+			w = C.ui_button_new_icon_label(ci, cl)
+		})
+	})
 	return w
 }
 
 func connectPerm(w *C.GtkWidget, sig string, fn func()) {
 	withCStr(sig, func(cs *C.char) { C.ui_connect_signal(w, cs, regPerm(fn)) })
+}
+
+func connectSidebar(w *C.GtkWidget, sig string, fn func()) {
+	withCStr(sig, func(cs *C.char) { C.ui_connect_signal(w, cs, regSidebar(fn)) })
 }
 
 func connectRow(w *C.GtkWidget, sig string, fn func()) {
