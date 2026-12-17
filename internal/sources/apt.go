@@ -26,7 +26,10 @@ type aptUpgrade struct {
 	Installed string
 }
 
-var aptUpgradableRe = regexp.MustCompile(`^([^/\s]+)/\S+\s+(\S+)\s+\S+\s+\[upgradable from:\s+([^\]]+)\]`)
+var (
+	aptUpgradableRe = regexp.MustCompile(`^([^/\s]+)/\S+\s+(\S+)\s+\S+\s+\[upgradable from:\s+([^\]]+)\]`)
+	aptLocalPkgRe   = regexp.MustCompile(`^([^/\s]+)/\S+\s+\S+\s+\S+\s+\[installed,local\]`)
+)
 
 // APTCacheTime returns the mtime of the APT cache file if available.
 func APTCacheTime() *time.Time {
@@ -198,8 +201,10 @@ func collectLocalDebPackageSet(ctx context.Context) map[string]bool {
 	if err != nil {
 		return res
 	}
-	for _, d := range ParseLocalDebs(string(out)) {
-		res[d.Pkg] = true
+	for _, line := range strings.Split(string(out), "\n") {
+		if m := aptLocalPkgRe.FindStringSubmatch(strings.TrimSpace(line)); len(m) == 2 {
+			res[m[1]] = true
+		}
 	}
 	return res
 }

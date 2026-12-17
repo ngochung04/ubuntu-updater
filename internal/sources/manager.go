@@ -39,12 +39,9 @@ func NewManager() *Manager {
 			NewAPTSource(),
 			NewSnapSource(),
 			NewFwupdSource(),
-			NewAntigravitySource(home, hc),
-			NewJetBrainsSource(home, hc),
-			NewLocalDebSource(home, hc, nrc),
 			NewCLIToolsSource(home, hc, nrc),
 			NewDevPkgsSource(home, hc),
-			NewCustomSource(home, nrc),
+			NewScriptsSource(home),
 		},
 	}
 }
@@ -145,13 +142,21 @@ func (m *Manager) UpdateItems(ctx context.Context, items []model.AppItem, askPas
 		aptFullUpgrade bool
 		snapPkgs       []string
 		doFwupd        bool
-		localDebItems  []model.AppItem
 		userItems      []model.AppItem
+		scriptOrder    []string
+		scriptBatches  = make(map[string][]string)
 		rootShellCmds  []string
 		failed         []string
 	)
 
 	for _, it := range items {
+		if sp := it.Meta["script_path"]; sp != "" {
+			if _, seen := scriptBatches[sp]; !seen {
+				scriptOrder = append(scriptOrder, sp)
+			}
+			scriptBatches[sp] = append(scriptBatches[sp], it.Meta["script_item_id"])
+			continue
+		}
 		switch it.Source {
 		case "apt":
 			if it.ID == "apt:system-bundle" {
@@ -165,8 +170,6 @@ func (m *Manager) UpdateItems(ctx context.Context, items []model.AppItem, askPas
 			}
 		case "fwupd":
 			doFwupd = true
-		case "local-deb":
-			localDebItems = append(localDebItems, it)
 		case "cli":
 			if it.NeedsRoot && it.Meta["root_cmd"] != "" {
 				rootShellCmds = append(rootShellCmds, it.Meta["root_cmd"])
@@ -221,20 +224,7 @@ func (m *Manager) UpdateItems(ctx context.Context, items []model.AppItem, askPas
 		}
 	}
 
-	// 2. Download standalone .deb packages first (kept in ~/Downloads/ubuntu-updater on pkexec failure).
-	var downloadedDebs []string
-	for _, it := range localDebItems {
-		debPath, err := DownloadLocalDeb(ctx, m.httpClient, m.home, it, logFn)
-		if err != nil {
-			log(fmt.Sprintf("[LỖI] Tải %s: %v", it.Name, err))
-			failed = append(failed, it.Name)
-			continue
-		}
-		downloadedDebs = append(downloadedDebs, debPath)
-		rootShellCmds = append(rootShellCmds, "DEBIAN_FRONTEND=noninteractive apt-get install -y "+priv.ShellQuote(debPath))
-	}
-
-	// 3. Batch Snap, Firmware, and any other root commands into ONE pkexec elevation.
+	// 2. Batch Snap, Firmware, and any other built-in root commands into ONE pkexec elevation.
 	if len(snapPkgs) > 0 {
 		quoted := make([]string, len(snapPkgs))
 		for i, p := range snapPkgs {
@@ -250,26 +240,31 @@ func (m *Manager) UpdateItems(ctx context.Context, items []model.AppItem, askPas
 		log(fmt.Sprintf("=== Chạy %d tác vụ quyền quản trị (1 lần pkexec) ===", len(rootShellCmds)))
 		if err := priv.RunPkexecBatch(ctx, logFn, rootShellCmds); err != nil {
 			log(fmt.Sprintf("[LỖI] pkexec batch: %v", err))
-			for _, p := range downloadedDebs {
-				log(fmt.Sprintf("-> File .deb đã lưu sẵn tại: %s", p))
-			}
 			failed = append(failed, "pkexec")
 		}
 	}
 
-	// 4. User-space updates (no root required).
+	// 3. Drop-in script updates (batched per script so multi-item scripts like local-deb elevate once).
+	for _, sp := range scriptOrder {
+		ids := scriptBatches[sp]
+		log(fmt.Sprintf("=== Chạy script %s (%s) ===", sp, strings.Join(ids, ", ")))
+		if err := RunScriptUpdate(ctx, sp, ids, logFn); err != nil {
+			log(fmt.Sprintf("[LỖI] %s: %v", sp, err))
+			failed = append(failed, sp)
+		} else {
+			log(fmt.Sprintf("[XONG] %s", sp))
+		}
+	}
+
+	// 4. Built-in user-space updates (no root required).
 	for _, it := range userItems {
 		log(fmt.Sprintf("=== Cập nhật %s (%s) ===", it.Name, it.Source))
 		var err error
 		switch it.Source {
-		case "antigravity":
-			err = UpdateAntigravity(ctx, m.httpClient, it, logFn)
 		case "cli":
 			err = UpdateCLITool(ctx, m.httpClient, it, logFn)
 		case "bun -g", "npm -g", "pipx", "uv tool":
 			err = UpdateDevPkg(ctx, it, logFn)
-		case "custom":
-			err = UpdateCustom(ctx, it, logFn)
 		default:
 			log(fmt.Sprintf("[BỎ QUA] %s chưa hỗ trợ cập nhật tự động.", it.Name))
 			continue

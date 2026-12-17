@@ -1,8 +1,10 @@
 package sources
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"ubuntu-updater/internal/model"
@@ -29,98 +31,8 @@ firefox                    162.0.1-1                       9362  313MB   mozilla
 WARNING: There is 1 new warning. See 'snap warnings'.
 `
 	got := ParseSnapList(sample)
-	if len(got) != 2 || got[1].Name != "firefox" || got[1].Version != "162.0.1-1" {
+	if len(got) != 2 || got[1].Name != "firefox" || got[1].Version != "162.0.1-1" || got[1].Rev != "9362" {
 		t.Fatalf("unexpected snaps: %+v", got)
-	}
-}
-
-func TestParseAntigravityDownloadPage(t *testing.T) {
-	html := `<a href="https://storage.googleapis.com/antigravity-public/antigravity-hub/2.7.0-5526304964083712/linux-x64/Antigravity.tar.gz">Hub</a>
-<a href="https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/1.23.0-112233/linux-x64/Antigravity%20IDE.tar.gz">IDE</a>`
-	app, ide, err := ParseAntigravityDownloadPage(html)
-	if err != nil {
-		t.Fatalf("unexpected err: %v", err)
-	}
-	if app != "2.7.0-5526304964083712" || ide != "1.23.0-112233" {
-		t.Fatalf("got app=%q ide=%q", app, ide)
-	}
-}
-
-func TestIsSafeAntigravityDir(t *testing.T) {
-	home := t.TempDir()
-	appsDir := filepath.Join(home, "Applications")
-	goodDir := filepath.Join(appsDir, "Antigravity")
-	if err := os.MkdirAll(filepath.Join(goodDir, "resources"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(goodDir, "antigravity"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if !IsSafeAntigravityDir(goodDir, "antigravity", home) {
-		t.Fatal("expected valid Antigravity dir to be safe")
-	}
-	if IsSafeAntigravityDir(appsDir, "antigravity", home) {
-		t.Fatal("Applications root must never be considered a safe install dir")
-	}
-	if IsSafeAntigravityDir(home, "antigravity", home) {
-		t.Fatal("HOME must never be considered a safe install dir")
-	}
-}
-
-func TestAntigravityDesktopAndQuotedSpaceDetection(t *testing.T) {
-	home := t.TempDir()
-	ideDir := filepath.Join(home, "tools", "Antigravity IDE")
-	if err := os.MkdirAll(filepath.Join(ideDir, "resources"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(ideDir, "antigravity-ide"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	desktopDir := filepath.Join(home, ".local", "share", "applications")
-	if err := os.MkdirAll(desktopDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	desktop := "[Desktop Entry]\nExec=\"" + filepath.Join(ideDir, "antigravity-ide") + "\" --no-sandbox %U\n"
-	if err := os.WriteFile(filepath.Join(desktopDir, "antigravity-ide.desktop"), []byte(desktop), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := DetectAntigravityFromDesktopDirs([]string{desktopDir}, "antigravity-ide", home); got != ideDir {
-		t.Fatalf("got %q, want %q", got, ideDir)
-	}
-	if got := DetectAntigravityFromDesktopDirs([]string{desktopDir}, "antigravity", home); got != "" {
-		t.Fatalf("antigravity-ide.desktop must not match antigravity, got %q", got)
-	}
-}
-
-func TestJetBrainsMappingAndJSON(t *testing.T) {
-	if got := JetBrainsAPICode("IU"); got != "IIU" {
-		t.Fatalf("got %q, want IIU", got)
-	}
-	raw := []byte(`{"IIU":[{"version":"2026.3.1","downloads":{"linux":{"link":"https://download.jetbrains.com/idea/idea-2026.3.1.tar.gz"},"linuxARM64":{"link":"https://download.jetbrains.com/idea/idea-2026.3.1-aarch64.tar.gz"}}}]}`)
-	ver, link, err := ParseJetBrainsReleaseJSON("IIU", raw)
-	if err != nil {
-		t.Fatalf("unexpected err: %v", err)
-	}
-	if ver != "2026.3.1" || link == "" {
-		t.Fatalf("got ver=%q link=%q", ver, link)
-	}
-}
-
-func TestLocalDebAndDockerAppcast(t *testing.T) {
-	aptList := `dbeaver-ce/now 26.1.5 amd64 [installed,local]
-translate-app/now 0.1.0-1 amd64 [installed,local]
-git/noble-updates 1:2.43.0-1ubuntu7.5 amd64 [installed]
-`
-	debs := ParseLocalDebs(aptList)
-	if len(debs) != 2 || debs[0].Pkg != "dbeaver-ce" || debs[1].Pkg != "translate-app" {
-		t.Fatalf("unexpected local debs: %+v", debs)
-	}
-
-	xmlData := []byte(`<?xml version="1.0"?><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item><enclosure url="https://desktop.docker.com/linux/main/amd64/245822/docker-desktop-amd64.deb" sparkle:version="245822" sparkle:shortVersionString="4.99.0" d4w:url="" /></item></channel></rss>`)
-	ver, url, err := ParseDockerDesktopAppcast(xmlData)
-	if err != nil || ver != "4.99.0" || url != "https://desktop.docker.com/linux/main/amd64/245822/docker-desktop-amd64.deb" {
-		t.Fatalf("unexpected appcast: ver=%q url=%q err=%v", ver, url, err)
 	}
 }
 
@@ -173,5 +85,69 @@ func TestDevPkgParsers(t *testing.T) {
 	pipxs := ParsePipxVenvsDir(pipxDir)
 	if len(pipxs) != 1 || pipxs[0].Name != "markitdown" || pipxs[0].Version != "0.1.6" {
 		t.Fatalf("unexpected pipx pkgs: %+v", pipxs)
+	}
+}
+
+func TestScriptsSourceScanAndUpdate(t *testing.T) {
+	dir := t.TempDir()
+
+	// 1. Single-object script with auto status & base comparison
+	s1 := filepath.Join(dir, "demo.sh")
+	_ = os.WriteFile(s1, []byte(`#!/usr/bin/env bash
+if [ "$1" = "check" ]; then
+  echo '{"id":"demo-app","name":"Demo App","installed":"2.6.0-111","latest":"2.7.0-222","compare_mode":"base","detail":"/tmp/demo"}'
+elif [ "$1" = "update" ]; then
+  shift
+  echo "UPDATED:$*"
+fi
+`), 0o755)
+
+	// 2. Multi-item JSON array script
+	s2 := filepath.Join(dir, "multi.sh")
+	_ = os.WriteFile(s2, []byte(`#!/usr/bin/env bash
+if [ "$1" = "check" ]; then
+  echo '[{"id":"a","name":"Alpha","installed":"1.0.0","latest":"1.0.0"},{"id":"b","name":"Beta","installed":"1.0.0","latest":"2.0.0","action_url":"https://example.com/beta.tar.gz","can_update":false}]'
+fi
+`), 0o755)
+
+	// 3. Non-executable file & README must be ignored
+	_ = os.WriteFile(filepath.Join(dir, "ignored.sh"), []byte("#!/bin/sh\nexit 1\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("docs"), 0o755)
+
+	src := NewScriptsSourceAt(dir)
+	items, err := src.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("Scan returned error: %v", err)
+	}
+	if len(items) != 3 {
+		t.Fatalf("got %d items, want 3: %+v", len(items), items)
+	}
+
+	byID := make(map[string]model.AppItem)
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	demo := byID["script:demo:demo-app"]
+	if demo.Status != model.StatusOutdated || !demo.CanUpdate || demo.Source != "demo" {
+		t.Fatalf("unexpected demo item: %+v", demo)
+	}
+	alpha := byID["script:multi:a"]
+	if alpha.Status != model.StatusUpToDate || alpha.CanUpdate {
+		t.Fatalf("unexpected alpha item: %+v", alpha)
+	}
+	beta := byID["script:multi:b"]
+	if beta.Status != model.StatusOutdated || beta.CanUpdate || beta.ActionURL != "https://example.com/beta.tar.gz" {
+		t.Fatalf("unexpected beta item: %+v", beta)
+	}
+
+	var logs []string
+	if err := RunScriptUpdate(context.Background(), s1, []string{"demo-app", "extra"}, func(line string) {
+		logs = append(logs, line)
+	}); err != nil {
+		t.Fatalf("RunScriptUpdate failed: %v", err)
+	}
+	joined := strings.Join(logs, "\n")
+	if !strings.Contains(joined, "UPDATED:demo-app extra") {
+		t.Fatalf("expected UPDATED log, got: %q", joined)
 	}
 }

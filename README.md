@@ -1,13 +1,18 @@
 # Ubuntu Updater
 
 Ứng dụng native Ubuntu (Go + GTK4) giúp kiểm tra và cập nhật tập trung các ứng dụng trên máy:
-- **APT** (tự động ưu tiên `/usr/local/sbin/safe-apt` nếu có, fallback sang `pkexec apt` trên máy Ubuntu thường), **Snap**, **Firmware (`fwupdmgr`)**
-- **Antigravity & Antigravity IDE** (thay thế hoàn toàn `app-update`)
-- **JetBrains IDEs** (`~/Applications/*/product-info.json`)
-- **Gói `.deb` rời** (`dbeaver-ce`, `onlyoffice-desktopeditors`, `cloudflared`, `docker-desktop`, và gắn nhãn các gói cài cục bộ khác)
+
+### Nguồn tích hợp sẵn trong binary
+- **APT** (tự động ưu tiên `/usr/local/sbin/safe-apt` nếu có, fallback sang `pkexec apt` trên máy Ubuntu thường)
+- **Snap**, **Firmware (`fwupdmgr`)**
 - **CLI rời** (`rustup`, `codegraph`, `cua-driver`, `omo`, `claude`, `uv`, `bun`, `rtk`, `ollama`, `cursor-agent`, `herdr`)
 - **Global dev packages** (`bun -g`, `npm -g`, `pipx`, `uv tool`)
-- **Tùy biến thêm:** `~/.config/ubuntu-updater/custom.json`
+
+### Script rời theo từng app đặc thù (`~/.config/ubuntu-updater/scripts/`)
+Các app hay thay đổi trang download hoặc có quy trình riêng được tách hẳn thành script độc lập trong `~/.config/ubuntu-updater/scripts/` (xem hướng dẫn thêm app mới tại [scripts/README.md](scripts/README.md)):
+- `antigravity.sh` — kiểm tra & cập nhật tại chỗ Antigravity + Antigravity IDE (giữ nguyên toàn bộ path/symlink)
+- `jetbrains.sh` — kiểm tra JetBrains IDEs (`~/Applications/*/product-info.json`) và hiện link tải chính thức
+- `local-deb.sh` — kiểm tra & cập nhật các gói `.deb` rời (`dbeaver-ce`, `onlyoffice-desktopeditors`, `cloudflared`, `docker-desktop`) và gắn nhãn gói cục bộ
 
 ## Build & Cài đặt
 
@@ -15,6 +20,9 @@
 make test
 make install
 ```
+
+- `make install` chỉ copy script mặc định nếu chưa tồn tại trong `~/.config/ubuntu-updater/scripts/` (giữ nguyên chỉnh sửa riêng của bạn).
+- Dùng `make install-scripts` nếu muốn ghi đè đồng bộ lại script mặc định từ repo.
 
 ## Sử dụng
 
