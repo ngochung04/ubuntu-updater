@@ -9,6 +9,7 @@ import (
 
 	"ubuntu-updater/internal/cli"
 	"ubuntu-updater/internal/envpath"
+	"ubuntu-updater/internal/selfinstall"
 	"ubuntu-updater/internal/sources"
 	"ubuntu-updater/internal/ui"
 )
@@ -27,11 +28,27 @@ func main() {
 
 	checkFlag := flag.Bool("check", false, "Quét tất cả ứng dụng và in kết quả ra terminal (không mở GUI)")
 	jsonFlag := flag.Bool("json", false, "Xuất kết quả quét dưới dạng JSON")
+	installFlag := flag.Bool("install", false, "Tự cài đặt binary vào ~/.local/bin, tạo shortcut menu và script mặc định")
+	uninstallFlag := flag.Bool("uninstall", false, "Gỡ bỏ binary khỏi ~/.local/bin và shortcut menu (giữ lại cấu hình)")
 	verFlag := flag.Bool("version", false, "Hiển thị phiên bản ubuntu-updater")
 	flag.Parse()
 
 	if *verFlag {
 		fmt.Printf("ubuntu-updater %s\n", appVersion)
+		return
+	}
+	if *installFlag {
+		if err := selfinstall.Install("", "", os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "Lỗi cài đặt: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *uninstallFlag {
+		if err := selfinstall.Uninstall("", os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "Lỗi gỡ cài đặt: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 

@@ -15,7 +15,16 @@ Các script mặc định được nhúng sẵn trong binary (tự tạo khi ch�
 - `jetbrains.sh` — kiểm tra JetBrains IDEs (`~/Applications/*/product-info.json`) và hiện link tải chính thức
 - `local-deb.sh` — kiểm tra & cập nhật các gói `.deb` rời (`dbeaver-ce`, `onlyoffice-desktopeditors`, `cloudflared`, `docker-desktop`) và gắn nhãn gói cục bộ
 
-## Build & Cài đặt
+## Cài đặt trên máy Ubuntu khác (chỉ cần 1 file binary 2.4 MB)
+
+```bash
+chmod +x ./ubuntu-updater
+./ubuntu-updater --install
+```
+
+Lệnh `--install` tự copy binary vào `~/.local/bin/ubuntu-updater`, tạo shortcut menu ứng dụng và cài sẵn 4 script mặc định vào `~/.config/ubuntu-updater/scripts/` (không ghi đè script bạn đã chỉnh). Gỡ bỏ bằng `./ubuntu-updater --uninstall`.
+
+## Build từ source
 
 ```bash
 make test

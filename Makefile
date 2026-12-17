@@ -23,18 +23,7 @@ test:
 	$(GO) test ./internal/... -v
 
 install: build
-	@mkdir -p $(HOME)/.local/bin $(HOME)/.local/share/applications $(SCRIPTS_DST)
-	install -m 0755 $(BIN) $(INSTALL_BIN)
-	sed "s|@EXEC@|$(INSTALL_BIN)|g" build/ubuntu-updater.desktop > $(DESKTOP_DST)
-	@for f in $(SCRIPTS_SRC)/*.sh; do \
-	  base=$$(basename "$$f"); \
-	  if [ ! -e "$(SCRIPTS_DST)/$$base" ]; then \
-	    install -m 0755 "$$f" "$(SCRIPTS_DST)/$$base"; \
-	  fi; \
-	done
-	@echo "Đã cài đặt: $(INSTALL_BIN)"
-	@echo "Shortcut menu: $(DESKTOP_DST)"
-	@echo "Thư mục script: $(SCRIPTS_DST)"
+	./$(BIN) --install
 
 install-scripts:
 	@mkdir -p $(SCRIPTS_DST)
