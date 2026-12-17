@@ -5,14 +5,18 @@ DESKTOP_DST := $(HOME)/.local/share/applications/ubuntu-updater.desktop
 SCRIPTS_SRC := internal/sources/defaults
 SCRIPTS_DST := $(HOME)/.config/ubuntu-updater/scripts
 
-.PHONY: build build-upx test install install-upx install-scripts clean
+.PHONY: build build-raw test install install-scripts clean
 
-build:
+build-raw:
 	@mkdir -p bin
 	CGO_ENABLED=1 $(GO) build -trimpath -ldflags="-s -w" -o $(BIN) .
 
-build-upx: build
-	upx --best --lzma $(BIN)
+build: build-raw
+	@if command -v upx >/dev/null 2>&1; then \
+	  upx --best --lzma -q $(BIN); \
+	else \
+	  echo "Lưu ý: chưa cài upx, giữ bản chưa nén ($(BIN))."; \
+	fi
 
 test:
 	bash -n $(SCRIPTS_SRC)/*.sh
@@ -31,8 +35,6 @@ install: build
 	@echo "Đã cài đặt: $(INSTALL_BIN)"
 	@echo "Shortcut menu: $(DESKTOP_DST)"
 	@echo "Thư mục script: $(SCRIPTS_DST)"
-
-install-upx: build-upx install
 
 install-scripts:
 	@mkdir -p $(SCRIPTS_DST)
