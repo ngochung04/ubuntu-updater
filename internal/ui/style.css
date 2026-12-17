@@ -198,11 +198,11 @@
 }
 
 .row-icon-wrap {
-  min-width: 30px;
-  min-height: 30px;
+  min-width: 34px;
+  min-height: 34px;
   border-radius: 8px;
   background-color: alpha(@theme_fg_color, 0.06);
-  padding: 6px;
+  padding: 0;
 }
 
 .row-icon-manual_deb {
@@ -307,7 +307,7 @@
 .log-bar {
   border-top: 1px solid alpha(@theme_fg_color, 0.11);
   background-color: alpha(@theme_fg_color, 0.025);
-  padding: 5px 12px;
+  padding: 6px 16px;
 }
 
 .log-drawer {

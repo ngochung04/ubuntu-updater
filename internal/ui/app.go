@@ -962,17 +962,15 @@ func (a *App) buildRow(it model.AppItem, isLast bool) *C.GtkWidget {
 	})
 	C.ui_box_append(row, cb)
 
-	// Symbolic category icon badge
-	iconWrap := C.ui_box_new(0, 0)
-	C.ui_widget_set_valign(iconWrap, C.int(alignCenter))
-	addCSSClass(iconWrap, "row-icon-wrap")
-	addCSSClass(iconWrap, "row-icon-"+string(it.Group))
+	// Symbolic category icon badge (strict fixed 34x34 square, never expands horizontally)
 	ic := newIcon(groupIconName(it.Group), 16)
+	C.ui_widget_set_size_request(ic, 34, 34)
+	C.ui_widget_set_hexpand(ic, 0)
 	C.ui_widget_set_halign(ic, C.int(alignCenter))
 	C.ui_widget_set_valign(ic, C.int(alignCenter))
-	C.ui_widget_set_hexpand(ic, 1)
-	C.ui_box_append(iconWrap, ic)
-	C.ui_box_append(row, iconWrap)
+	addCSSClass(ic, "row-icon-wrap")
+	addCSSClass(ic, "row-icon-"+string(it.Group))
+	C.ui_box_append(row, ic)
 
 	// Name + source chip + detail
 	info := C.ui_box_new(1, 2)
@@ -981,6 +979,7 @@ func (a *App) buildRow(it model.AppItem, isLast bool) *C.GtkWidget {
 
 	topLine := C.ui_box_new(0, 7)
 	nameLbl := newLabel(it.Name)
+	C.ui_label_set_xalign(nameLbl, 0.0)
 	C.ui_widget_set_halign(nameLbl, C.int(alignStart))
 	addCSSClass(nameLbl, "app-name")
 	C.ui_box_append(topLine, nameLbl)
@@ -995,7 +994,8 @@ func (a *App) buildRow(it model.AppItem, isLast bool) *C.GtkWidget {
 
 	if it.Detail != "" {
 		detLbl := newLabel(it.Detail)
-		C.ui_widget_set_halign(detLbl, C.int(alignStart))
+		C.ui_label_set_xalign(detLbl, 0.0)
+		C.ui_widget_set_hexpand(detLbl, 1)
 		C.ui_label_set_ellipsize_end(detLbl)
 		addCSSClass(detLbl, "app-detail")
 		C.ui_box_append(info, detLbl)
@@ -1005,7 +1005,7 @@ func (a *App) buildRow(it model.AppItem, isLast bool) *C.GtkWidget {
 	// Version diff widget (shortened cleanly + full version tooltip)
 	C.ui_box_append(row, buildVersionWidget(it))
 
-	// Quick action button
+	// Quick action button (consistent 92px width so columns align vertically)
 	itemCopy := it
 	if it.CanUpdate && !it.BlockedBySafeApt {
 		btnLabel := "Cập nhật"
@@ -1014,13 +1014,15 @@ func (a *App) buildRow(it model.AppItem, isLast bool) *C.GtkWidget {
 		}
 		btn := newButton(btnLabel)
 		addCSSClass(btn, "row-action-btn")
+		C.ui_widget_set_size_request(btn, 92, -1)
 		C.ui_widget_set_valign(btn, C.int(alignCenter))
 		C.ui_widget_set_sensitive(btn, b2i(!a.busy))
 		connectRow(btn, "clicked", func() { a.runUpdates([]model.AppItem{itemCopy}) })
 		C.ui_box_append(row, btn)
 	} else if it.ActionURL != "" && it.Status == model.StatusOutdated {
-		btn := newIconLabelButton("adw-external-link-symbolic", "Tải về")
+		btn := newButton("Tải về ↗")
 		addCSSClass(btn, "row-action-btn")
+		C.ui_widget_set_size_request(btn, 92, -1)
 		C.ui_widget_set_valign(btn, C.int(alignCenter))
 		setTooltip(btn, it.ActionURL)
 		url := it.ActionURL
