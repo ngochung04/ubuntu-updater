@@ -235,6 +235,7 @@
   opacity: 0.85;
 }
 
+.src-self        { background-color: alpha(#e95420, 0.18); color: #b8370c; }
 .src-antigravity { background-color: alpha(#9141ac, 0.14); color: #7a2e98; }
 .src-local-deb   { background-color: alpha(#e5a50a, 0.18); color: #9c6b00; }
 .src-jetbrains   { background-color: alpha(#c01c28, 0.12); color: #a51d2d; }

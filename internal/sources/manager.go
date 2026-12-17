@@ -27,7 +27,7 @@ type Manager struct {
 	home             string
 }
 
-func NewManager() *Manager {
+func NewManager(appVersion string) *Manager {
 	home, _ := os.UserHomeDir()
 	hc := netutil.DefaultClient()
 	nrc := netutil.NoRedirectClient()
@@ -36,6 +36,7 @@ func NewManager() *Manager {
 		noRedirectClient: nrc,
 		home:             home,
 		sources: []Source{
+			NewSelfUpdateSource(appVersion, hc, nrc),
 			NewAPTSource(),
 			NewSnapSource(),
 			NewFwupdSource(),
@@ -271,6 +272,8 @@ func (m *Manager) UpdateItems(ctx context.Context, items []model.AppItem, askPas
 		log(fmt.Sprintf("=== Cập nhật %s (%s) ===", it.Name, it.Source))
 		var err error
 		switch it.Source {
+		case "self":
+			err = UpdateSelf(ctx, nil, it, logFn)
 		case "cli":
 			err = UpdateCLITool(ctx, m.httpClient, it, logFn)
 		case "bun -g", "npm -g", "pipx", "uv tool":

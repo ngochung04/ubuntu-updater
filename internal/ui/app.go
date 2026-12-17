@@ -765,6 +765,8 @@ func groupIconName(g model.Group) string {
 
 func sourceChipClass(src string) string {
 	switch src {
+	case "self":
+		return "src-self"
 	case "antigravity":
 		return "src-antigravity"
 	case "local-deb":

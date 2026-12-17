@@ -1,4 +1,5 @@
 GO ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/go/bin/go)
+VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || echo 0.1.0)
 BIN := bin/ubuntu-updater
 INSTALL_BIN := $(HOME)/.local/bin/ubuntu-updater
 DESKTOP_DST := $(HOME)/.local/share/applications/ubuntu-updater.desktop
@@ -9,7 +10,7 @@ SCRIPTS_DST := $(HOME)/.config/ubuntu-updater/scripts
 
 build-raw:
 	@mkdir -p bin
-	CGO_ENABLED=1 $(GO) build -trimpath -ldflags="-s -w" -o $(BIN) .
+	CGO_ENABLED=1 $(GO) build -trimpath -ldflags="-s -w -X main.appVersion=$(VERSION)" -o $(BIN) .
 
 build: build-raw
 	@if command -v upx >/dev/null 2>&1; then \

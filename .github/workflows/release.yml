@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ubuntu-2404:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install GTK4 build deps and UPX
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev pkg-config upx-ucl
+
+      - name: Run tests
+        run: |
+          bash -n internal/sources/defaults/*.sh
+          go test ./internal/... -v
+
+      - name: Build and compress binary
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ] || [ "$VERSION" = "master" ]; then
+            VERSION="0.1.0"
+          fi
+          CGO_ENABLED=1 go build -trimpath \
+            -ldflags="-s -w -X main.appVersion=${VERSION}" \
+            -o ubuntu-updater-linux-amd64 .
+          upx --best --lzma ubuntu-updater-linux-amd64
+          sha256sum ubuntu-updater-linux-amd64 > SHA256SUMS
+          ls -lh ubuntu-updater-linux-amd64 SHA256SUMS
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            ubuntu-updater-linux-amd64
+            SHA256SUMS

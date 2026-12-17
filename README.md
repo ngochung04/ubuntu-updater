@@ -15,14 +15,27 @@ Các script mặc định được nhúng sẵn trong binary (tự tạo khi ch�
 - `jetbrains.sh` — kiểm tra JetBrains IDEs (`~/Applications/*/product-info.json`) và hiện link tải chính thức
 - `local-deb.sh` — kiểm tra & cập nhật các gói `.deb` rời (`dbeaver-ce`, `onlyoffice-desktopeditors`, `cloudflared`, `docker-desktop`) và gắn nhãn gói cục bộ
 
-## Cài đặt trên máy Ubuntu khác (chỉ cần 1 file binary 2.4 MB)
+## Cài đặt trên máy Ubuntu 24.04+ khác (chỉ cần 1 file binary ~2.4 MB)
+
+Tải `ubuntu-updater-linux-amd64` từ [GitHub Releases](https://github.com/ngochung04/ubuntu-updater/releases/latest) rồi chạy:
 
 ```bash
-chmod +x ./ubuntu-updater
-./ubuntu-updater --install
+chmod +x ./ubuntu-updater-linux-amd64
+./ubuntu-updater-linux-amd64 --install
 ```
 
 Lệnh `--install` tự copy binary vào `~/.local/bin/ubuntu-updater`, tạo shortcut menu ứng dụng và cài sẵn 4 script mặc định vào `~/.config/ubuntu-updater/scripts/` (không ghi đè script bạn đã chỉnh). Gỡ bỏ bằng `./ubuntu-updater --uninstall`.
+
+## Tự cập nhật & phát hành bản mới
+
+App tự kiểm tra bản phát hành mới nhất từ `ngochung04/ubuntu-updater` (xác thực ELF + SHA-256 và thay thế atomic ngay trong giao diện). Để phát hành bản mới:
+
+```bash
+git tag v0.2.0
+git push origin master v0.2.0
+```
+
+GitHub Actions (`.github/workflows/release.yml`) sẽ tự build trên `ubuntu-24.04`, nén UPX và đăng GitHub Release kèm `SHA256SUMS`.
 
 ## Build từ source
 

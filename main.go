@@ -14,7 +14,7 @@ import (
 	"ubuntu-updater/internal/ui"
 )
 
-const appVersion = "0.1.0"
+var appVersion = "0.1.0"
 
 func main() {
 	// Keep Go heap compact and return freed memory aggressively.
@@ -52,7 +52,7 @@ func main() {
 		return
 	}
 
-	mgr := sources.NewManager()
+	mgr := sources.NewManager(appVersion)
 
 	if *checkFlag || *jsonFlag {
 		if err := cli.RunCheck(context.Background(), mgr, *jsonFlag, os.Stdout); err != nil {
