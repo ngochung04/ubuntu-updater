@@ -172,6 +172,29 @@
   padding: 0;
 }
 
+.fav-btn {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 6px;
+  font-size: 16px;
+  opacity: 0.42;
+}
+
+.fav-btn:hover {
+  background-color: alpha(#e5a50a, 0.12);
+  opacity: 0.90;
+}
+
+.fav-btn-active {
+  color: #d99000;
+  opacity: 1.0;
+}
+
 .row-icon-manual_deb {
   background-color: alpha(#9141ac, 0.12);
   color: #813d9c;

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"ubuntu-updater/internal/config"
 	"ubuntu-updater/internal/model"
 	"ubuntu-updater/internal/sources"
 )
@@ -27,6 +28,7 @@ type filterMode int
 
 const (
 	filterOutdated filterMode = iota
+	filterFavorites
 	filterAll
 	filterManualLocal
 	filterScripts
@@ -39,9 +41,11 @@ type App struct {
 	win     *C.GtkWidget
 
 	// State (owned by GTK main loop)
-	report      model.ScanReport
-	selected    map[string]bool
-	filter      filterMode
+	report        model.ScanReport
+	selected      map[string]bool
+	favorites     map[string]bool
+	favoritesPath string
+	filter        filterMode
 	searchText  string
 	busy            bool
 	pulseActive     bool
@@ -62,10 +66,12 @@ type App struct {
 	updateBtn    *C.GtkWidget
 	searchEntry  *C.GtkWidget
 	navOutdated  *C.GtkWidget
+	navFavorites *C.GtkWidget
 	navAll       *C.GtkWidget
 	navManual    *C.GtkWidget
 	navScripts   *C.GtkWidget
 	cntOutdated  *C.GtkWidget
+	cntFavorites *C.GtkWidget
 	cntAll       *C.GtkWidget
 	cntManual    *C.GtkWidget
 	cntScripts   *C.GtkWidget
@@ -81,11 +87,15 @@ type App struct {
 }
 
 func Run(mgr *sources.Manager, version string) int {
+	favPath := config.FavoritesPath("")
+	favs, _ := config.LoadFavorites(favPath)
 	a := &App{
-		mgr:      mgr,
-		version:  version,
-		selected: make(map[string]bool),
-		filter:   filterOutdated,
+		mgr:           mgr,
+		version:       version,
+		selected:      make(map[string]bool),
+		favorites:     favs,
+		favoritesPath: favPath,
+		filter:        filterOutdated,
 	}
 
 	withCStr("dev.hungdn.UbuntuUpdater", func(cs *C.char) {
@@ -194,14 +204,17 @@ func (a *App) buildUI() {
 	C.ui_box_append(sidebar, secViews)
 
 	a.navOutdated, a.cntOutdated = makeFixedSidebarButton("software-update-available-symbolic", "Cần cập nhật", true)
+	a.navFavorites, a.cntFavorites = makeFixedSidebarButton("starred-symbolic", "Yêu thích", false)
 	a.navAll, a.cntAll = makeFixedSidebarButton("view-grid-symbolic", "Tất cả ứng dụng", false)
 	a.navManual, a.cntManual = makeFixedSidebarButton("applications-utilities-symbolic", "Thủ công & Local", false)
 
 	connectPerm(a.navOutdated, "clicked", func() { a.setFilter(filterOutdated) })
+	connectPerm(a.navFavorites, "clicked", func() { a.setFilter(filterFavorites) })
 	connectPerm(a.navAll, "clicked", func() { a.setFilter(filterAll) })
 	connectPerm(a.navManual, "clicked", func() { a.setFilter(filterManualLocal) })
 
 	C.ui_box_append(sidebar, a.navOutdated)
+	C.ui_box_append(sidebar, a.navFavorites)
 	C.ui_box_append(sidebar, a.navAll)
 	C.ui_box_append(sidebar, a.navManual)
 
@@ -372,6 +385,7 @@ func (a *App) setFilter(mode filterMode) {
 		}
 	}
 	toggleActive(a.navOutdated, mode == filterOutdated)
+	toggleActive(a.navFavorites, mode == filterFavorites)
 	toggleActive(a.navAll, mode == filterAll)
 	toggleActive(a.navManual, mode == filterManualLocal)
 	toggleActive(a.navScripts, mode == filterScripts)
@@ -381,10 +395,40 @@ func (a *App) setFilter(mode filterMode) {
 
 func (a *App) updateSidebarCounts() {
 	setLabelText(a.cntOutdated, fmt.Sprintf("%d", a.countByFilter(filterOutdated)))
+	favTotal, favOutdated := a.countFavorites()
+	if favOutdated > 0 {
+		setLabelText(a.cntFavorites, fmt.Sprintf("%d/%d", favOutdated, favTotal))
+	} else {
+		setLabelText(a.cntFavorites, fmt.Sprintf("%d", favTotal))
+	}
 	setLabelText(a.cntAll, fmt.Sprintf("%d", len(a.report.Items)))
 	setLabelText(a.cntManual, fmt.Sprintf("%d", a.countByFilter(filterManualLocal)))
 	scripts, _ := sources.ListScripts(a.mgr.ScriptsDir())
 	setLabelText(a.cntScripts, fmt.Sprintf("%d", len(scripts)))
+}
+
+func (a *App) countFavorites() (total, outdated int) {
+	for _, it := range a.report.Items {
+		if a.favorites[it.ID] {
+			total++
+			if it.Status == model.StatusOutdated {
+				outdated++
+			}
+		}
+	}
+	return total, outdated
+}
+
+func (a *App) toggleFavorite(id string) {
+	if a.favorites[id] {
+		delete(a.favorites, id)
+	} else {
+		a.favorites[id] = true
+	}
+	if err := config.SaveFavorites(a.favoritesPath, a.favorites); err != nil {
+		setLabelText(a.statusLbl, fmt.Sprintf("Lỗi lưu yêu thích: %v", err))
+	}
+	a.updateSidebarCounts()
 }
 
 func (a *App) setLogOpen(open bool) {
@@ -666,17 +710,19 @@ func (a *App) updateStatusAndAPT() {
 func (a *App) countByFilter(mode filterMode) int {
 	n := 0
 	for _, it := range a.report.Items {
-		if matchesMode(it, mode) {
+		if a.matchesMode(it, mode) {
 			n++
 		}
 	}
 	return n
 }
 
-func matchesMode(it model.AppItem, mode filterMode) bool {
+func (a *App) matchesMode(it model.AppItem, mode filterMode) bool {
 	switch mode {
 	case filterOutdated:
 		return it.Status == model.StatusOutdated
+	case filterFavorites:
+		return a.favorites[it.ID]
 	case filterManualLocal:
 		return it.Status == model.StatusManual || it.Status == model.StatusLocal || it.Status == model.StatusUnknown
 	default:
@@ -755,7 +801,7 @@ func (a *App) visibleItems() []model.AppItem {
 	}
 	var out []model.AppItem
 	for _, it := range a.report.Items {
-		if !matchesMode(it, a.filter) {
+		if !a.matchesMode(it, a.filter) {
 			continue
 		}
 		if a.searchText != "" {
@@ -812,7 +858,11 @@ func (a *App) renderList() {
 		iconName := "emblem-ok-symbolic"
 		titleTxt := "Mọi ứng dụng đều đã mới nhất!"
 		subTxt := "Chọn 'Tất cả ứng dụng' bên trái để xem toàn bộ danh sách đã quét."
-		if a.searchText != "" || a.filter != filterOutdated {
+		if a.filter == filterFavorites && a.searchText == "" {
+			iconName = "starred-symbolic"
+			titleTxt = "Chưa có ứng dụng yêu thích nào"
+			subTxt = "Bấm biểu tượng ☆ ở bất kỳ ứng dụng nào để thêm vào nhóm Yêu thích, sau đó dùng 'Chọn tất cả' để cập nhật nhanh."
+		} else if a.searchText != "" || a.filter != filterOutdated {
 			iconName = "edit-find-symbolic"
 			titleTxt = "Không tìm thấy ứng dụng phù hợp"
 			subTxt = "Thử xóa từ khóa tìm kiếm hoặc chuyển chế độ xem bên trái."
@@ -863,6 +913,41 @@ func (a *App) buildRow(it model.AppItem, isLast bool) *C.GtkWidget {
 		a.refreshUpdateButton()
 	})
 	C.ui_box_append(row, cb)
+
+	// Favorite star toggle (fixed 28x28 aligned column)
+	isFav := a.favorites[it.ID]
+	starTxt := "☆"
+	if isFav {
+		starTxt = "★"
+	}
+	favBtn := newButton(starTxt)
+	C.ui_widget_set_size_request(favBtn, 28, 28)
+	C.ui_widget_set_valign(favBtn, C.int(alignCenter))
+	addCSSClass(favBtn, "fav-btn")
+	if isFav {
+		addCSSClass(favBtn, "fav-btn-active")
+		setTooltip(favBtn, "Bỏ khỏi Yêu thích")
+	} else {
+		setTooltip(favBtn, "Thêm vào Yêu thích")
+	}
+	connectRow(favBtn, "clicked", func() {
+		a.toggleFavorite(itemID)
+		if a.filter == filterFavorites {
+			a.renderList()
+			a.refreshUpdateButton()
+			return
+		}
+		if a.favorites[itemID] {
+			setButtonLabel(favBtn, "★")
+			addCSSClass(favBtn, "fav-btn-active")
+			setTooltip(favBtn, "Bỏ khỏi Yêu thích")
+		} else {
+			setButtonLabel(favBtn, "☆")
+			removeCSSClass(favBtn, "fav-btn-active")
+			setTooltip(favBtn, "Thêm vào Yêu thích")
+		}
+	})
+	C.ui_box_append(row, favBtn)
 
 	// Fixed 34x34 square icon badge
 	ic := newIcon(groupIconName(it.Group), 16)
