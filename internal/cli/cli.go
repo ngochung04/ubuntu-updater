@@ -77,3 +77,26 @@ func orDash(s string) string {
 	}
 	return s
 }
+
+func RunDiscoverCLI(ctx context.Context, home string, out io.Writer) error {
+	added, cfgPath, err := sources.DiscoverAndSaveCLIs(ctx, home)
+	if err != nil {
+		return err
+	}
+	if len(added) == 0 {
+		fmt.Fprintf(out, "Không phát hiện thêm CLI mới nào (cấu hình hiện tại: %s).\n", cfgPath)
+		return nil
+	}
+	fmt.Fprintf(out, "Đã phát hiện và thêm %d CLI vào %s:\n", len(added), cfgPath)
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "CLI\tCHECK\tUPDATE")
+	for _, c := range added {
+		chk := c.CheckCmd
+		if chk == "" && c.GitHub != "" {
+			chk = "github:" + c.GitHub
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", c.Bin, orDash(chk), orDash(c.UpdateCmd))
+	}
+	_ = tw.Flush()
+	return nil
+}

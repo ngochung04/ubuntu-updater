@@ -16,6 +16,7 @@ Check and update APT packages, Snaps, firmware, standalone CLI tools, global dev
 - **Smart Privilege Handling:** Automatically uses `/usr/local/sbin/safe-apt` when installed and falls back to standard `pkexec apt-get` on any Ubuntu machine; batches root operations cleanly.
 - **Favorites & Selective Updates:** Star frequently updated apps for quick batch updates; nothing is pre-selected by default.
 - **Live Progress & Log Drawer:** Displays percentage progress bars for downloads and APT installs alongside a collapsible live output drawer.
+- **Open CLI Catalog & Auto-Discovery:** Ships with common Linux/Ubuntu developer CLIs and lets you auto-discover local CLIs (`updeck --discover-cli` or from the UI) into `~/.config/updeck/clis.json` without touching Go code.
 - **Drop-in Custom Scripts:** Add, edit, validate, toggle, or test custom update scripts directly in the UI.
 - **Built-in Self-Updater:** Checks GitHub Releases directly (verifying Linux ELF magic and `SHA256SUMS`) and performs an atomic binary swap with one-click restart.
 - **CLI & Automation Ready:** Run headless checks or JSON output without initializing GTK.
@@ -25,7 +26,7 @@ Check and update APT packages, Snaps, firmware, standalone CLI tools, global dev
 | Category | Sources |
 | :--- | :--- |
 | **System** | APT (`safe-apt` or `pkexec apt-get`), Snap (`snap refresh`), Firmware (`fwupdmgr`) |
-| **Standalone CLIs** | `rustup`, `bun`, `uv`, `claude`, `ollama`, `codegraph`, `cua-driver`, `omo`, `rtk`, `cursor-agent`, `herdr` |
+| **Standalone CLIs** | Built-in catalog (`rustup`, `bun`, `uv`, `deno`, `claude`, `ollama`, `mise`, `starship`, `flyctl`, `gh`, `lazygit`, `fzf`) + extensible `~/.config/updeck/clis.json` with auto-discovery |
 | **Global Dev Packages** | `bun add -g`, `npm -g`, `pipx`, `uv tool` |
 | **Custom Scripts (Built-in)** | `antigravity.sh`, `antigravity-ide.sh`, `jetbrains.sh`, `local-deb.sh` (plus any user script) |
 | **Self-Update** | `ngochung04/updeck` via GitHub Releases |
@@ -83,12 +84,39 @@ updeck
 ### CLI
 
 ```bash
-updeck --check     # Print available updates in the terminal
-updeck --json      # Output full scan report as JSON
-updeck --version   # Print installed version
-updeck --install   # Install binary, desktop entry, icon, and default scripts
-updeck --uninstall # Remove binary, desktop entry, and icon
+updeck --check         # Print available updates in the terminal
+updeck --json          # Output full scan report as JSON
+updeck --discover-cli  # Auto-discover standalone CLIs on this machine into ~/.config/updeck/clis.json
+updeck --version       # Print installed version
+updeck --install       # Install binary, desktop entry, icon, and default scripts
+updeck --uninstall     # Remove binary, desktop entry, and icon
 ```
+
+## Custom CLIs (`clis.json`)
+
+Instead of hardcoding machine-specific CLIs in Go, Updeck merges its built-in common catalog with `~/.config/updeck/clis.json`. You can populate it automatically by running `updeck --discover-cli` (or clicking **Quét CLI trên máy** in the app), or edit it directly:
+
+```json
+[
+  {
+    "bin": "deno",
+    "name": "Deno",
+    "github": "denoland/deno",
+    "update": "deno upgrade"
+  },
+  {
+    "bin": "cua-driver",
+    "check_cmd": "cua-driver check-update",
+    "update": "cua-driver update --apply"
+  },
+  {
+    "bin": "rustup",
+    "disabled": true
+  }
+]
+```
+
+Supported version check fields: `"github"` (`owner/repo`), `"npm"`, `"pypi"`, `"check_cmd"`, or leave empty for manual update commands. Set `"disabled": true` to hide any built-in entry.
 
 ## Custom Update Scripts
 
@@ -107,6 +135,7 @@ See [scripts/README.md](scripts/README.md) for the full contract and starter tem
 | `~/.local/bin/updeck` | Installed binary (with `ubuntu-updater` compat symlink) |
 | `~/.local/share/applications/updeck.desktop` | Application menu entry |
 | `~/.local/share/icons/hicolor/scalable/apps/updeck.svg` | Application icon |
+| `~/.config/updeck/clis.json` | Custom and auto-discovered standalone CLIs |
 | `~/.config/updeck/scripts/` | Custom and default drop-in scripts |
 | `~/.config/updeck/favorites.json` | Saved favorite apps |
 

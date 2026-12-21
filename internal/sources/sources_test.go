@@ -275,3 +275,58 @@ func TestAPTProgressTracker(t *testing.T) {
 		t.Errorf("last progress = %q, want PROGRESS:100 ...", last)
 	}
 }
+
+func TestCLIConfigMergeAndParsers(t *testing.T) {
+	// Parse, save, load, and merge with override + disable
+	cfgPath := filepath.Join(t.TempDir(), "clis.json")
+	user, err := ParseCLIConfigJSON([]byte(`[
+		{"bin": "bun", "disabled": true},
+		{"bin": "uv", "name": "UV Custom", "github": "astral-sh/uv", "update": "uv self update"},
+		{"bin": "mycli", "github": "org/mycli", "update": "mycli upgrade"}
+	]`))
+	if err != nil || len(user) != 3 {
+		t.Fatalf("ParseCLIConfigJSON: len=%d err=%v", len(user), err)
+	}
+	if err := SaveUserCLIs(cfgPath, user); err != nil {
+		t.Fatalf("SaveUserCLIs: %v", err)
+	}
+	reloaded, err := LoadUserCLIs(cfgPath)
+	if err != nil || len(reloaded) != 3 {
+		t.Fatalf("LoadUserCLIs: len=%d err=%v", len(reloaded), err)
+	}
+	merged := MergeCLIs(DefaultCLICatalog(), reloaded)
+	byBin := make(map[string]CLIConfig, len(merged))
+	for _, c := range merged {
+		byBin[c.Bin] = c
+	}
+	if _, exists := byBin["bun"]; exists {
+		t.Fatal("disabled built-in bun must be excluded")
+	}
+	if byBin["uv"].Name != "UV Custom" {
+		t.Fatalf("expected user override for uv, got %+v", byBin["uv"])
+	}
+	if byBin["mycli"].GitHub != "org/mycli" {
+		t.Fatalf("expected custom mycli in merged list, got %+v", byBin["mycli"])
+	}
+
+	// Generic check output parser
+	if cur, lat := ParseGenericCheckOutput("v1.2.0 -> v1.4.0", "1.2.0"); cur != "1.2.0" || lat != "1.4.0" {
+		t.Fatalf("arrow parse got %q -> %q", cur, lat)
+	}
+	if cur, lat := ParseGenericCheckOutput("Already up to date!", "2.0.0"); cur != "2.0.0" || lat != "2.0.0" {
+		t.Fatalf("up-to-date parse got %q -> %q", cur, lat)
+	}
+
+	// Help parser for auto-discovery
+	cuaHelp := "Usage: cua-driver [SUBCOMMAND]\nSubcommands: mcp, update, check-update\n  cua-driver update --apply\n"
+	if cfg, ok := ParseHelpForCLIConfig("cua-driver", cuaHelp); !ok || cfg.CheckCmd != "cua-driver check-update" || cfg.UpdateCmd != "cua-driver update --apply" {
+		t.Fatalf("unexpected cua-driver discovery: ok=%v cfg=%+v", ok, cfg)
+	}
+	ghHelp := "Usage: foo [OPTIONS]\n  self-update   Update foo\nHomepage: https://github.com/acme/foo\n"
+	if cfg, ok := ParseHelpForCLIConfig("foo", ghHelp); !ok || cfg.UpdateCmd != "foo self-update" || cfg.GitHub != "acme/foo" {
+		t.Fatalf("unexpected foo discovery: ok=%v cfg=%+v", ok, cfg)
+	}
+	if _, ok := ParseHelpForCLIConfig("helper", "Usage: helper --port 8080\nRuns local daemon.\n"); ok {
+		t.Fatal("helper without update command or GitHub URL should not be discovered")
+	}
+}

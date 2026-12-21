@@ -131,6 +131,14 @@ func (m *Manager) ScriptsDir() string {
 	return ScriptsDir(m.home)
 }
 
+func (m *Manager) CLIConfigPath() string {
+	return CLIConfigPath(m.home)
+}
+
+func (m *Manager) Home() string {
+	return m.home
+}
+
 func (m *Manager) RefreshAPT(ctx context.Context, askPass model.PasswordProvider, logFn model.LogFunc) error {
 	if priv.HasSafeApt() {
 		return priv.RunSafeApt(ctx, askPass, logFn, "update")

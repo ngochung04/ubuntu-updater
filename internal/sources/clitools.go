@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -59,7 +58,7 @@ func ParseRustupCheck(output string) []model.AppItem {
 				Status:           model.StatusOutdated,
 				CanUpdate:        true,
 				Detail:           "rustup update",
-				Meta:             map[string]string{"tool": "rustup"},
+				Meta:             map[string]string{"tool": "rustup", "update_cmd": "rustup update"},
 			})
 		} else if m := rustupUpToDate.FindStringSubmatch(line); len(m) == 3 {
 			name := "rustup"
@@ -75,7 +74,7 @@ func ParseRustupCheck(output string) []model.AppItem {
 				LatestVersion:    m[2],
 				Status:           model.StatusUpToDate,
 				Detail:           "rustup",
-				Meta:             map[string]string{"tool": "rustup"},
+				Meta:             map[string]string{"tool": "rustup", "update_cmd": "rustup update"},
 			})
 		}
 	}
@@ -127,19 +126,18 @@ func firstSemver(s string) string {
 }
 
 func (s *CLIToolsSource) Scan(ctx context.Context) ([]model.AppItem, error) {
-	checks := []func(context.Context) []model.AppItem{
-		s.checkRustup,
-		s.checkCodegraph,
-		s.checkCuaDriver,
-		s.checkOmo,
-		s.checkClaude,
-		s.checkUV,
-		s.checkBun,
-		s.checkRTK,
-		s.checkOllama,
-		s.checkManualCLI("cursor-agent", "Cursor Agent", "cursor-agent update"),
-		s.checkManualCLI("herdr", "Herdr", "herdr update"),
+	userCLIs, cfgErr := LoadUserCLIs(CLIConfigPath(s.home))
+	userBins := make(map[string]bool, len(userCLIs))
+	rustupDisabled := false
+	for _, c := range userCLIs {
+		low := strings.ToLower(c.Bin)
+		userBins[low] = true
+		if low == "rustup" && c.Disabled {
+			rustupDisabled = true
+		}
 	}
+
+	merged := MergeCLIs(DefaultCLICatalog(), userCLIs)
 
 	sem := make(chan struct{}, 4)
 	var (
@@ -147,23 +145,41 @@ func (s *CLIToolsSource) Scan(ctx context.Context) ([]model.AppItem, error) {
 		wg    sync.WaitGroup
 		items []model.AppItem
 	)
-	for _, fn := range checks {
-		fn := fn
+
+	if !rustupDisabled {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			res := fn(ctx)
-			if len(res) > 0 {
+			if res := s.checkRustup(ctx); len(res) > 0 {
 				mu.Lock()
 				items = append(items, res...)
 				mu.Unlock()
 			}
 		}()
 	}
+
+	for _, cfg := range merged {
+		cfg := cfg
+		if strings.EqualFold(cfg.Bin, "rustup") {
+			continue
+		}
+		isUserEntry := userBins[strings.ToLower(cfg.Bin)]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if it, ok := s.checkConfiguredCLI(ctx, cfg, isUserEntry); ok {
+				mu.Lock()
+				items = append(items, it)
+				mu.Unlock()
+			}
+		}()
+	}
 	wg.Wait()
-	return items, nil
+	return items, cfgErr
 }
 
 func (s *CLIToolsSource) checkRustup(ctx context.Context) []model.AppItem {
@@ -174,140 +190,102 @@ func (s *CLIToolsSource) checkRustup(ctx context.Context) []model.AppItem {
 	return ParseRustupCheck(string(out))
 }
 
-func (s *CLIToolsSource) checkCodegraph(ctx context.Context) []model.AppItem {
-	if _, err := exec.LookPath("codegraph"); err != nil {
-		return nil
-	}
-	out, _ := exec.CommandContext(ctx, "codegraph", "upgrade", "--check").CombinedOutput()
-	cur, latest := ParseCodegraphCheck(string(out))
-	if cur == "" {
-		vout, _ := exec.CommandContext(ctx, "codegraph", "--version").CombinedOutput()
-		cur = firstSemver(string(vout))
-	}
-	return []model.AppItem{makeCLIItem("codegraph", "CodeGraph", cur, latest, "codegraph upgrade", false)}
-}
-
-func (s *CLIToolsSource) checkCuaDriver(ctx context.Context) []model.AppItem {
-	if _, err := exec.LookPath("cua-driver"); err != nil {
-		return nil
-	}
-	out, _ := exec.CommandContext(ctx, "cua-driver", "check-update").CombinedOutput()
-	cur, latest := ParseCuaDriverCheck(string(out))
-	if cur == "" {
-		vout, _ := exec.CommandContext(ctx, "cua-driver", "--version").CombinedOutput()
-		cur = firstSemver(string(vout))
-	}
-	return []model.AppItem{makeCLIItem("cua-driver", "cua-driver", cur, latest, "cua-driver update --apply", false)}
-}
-
-func (s *CLIToolsSource) checkOmo(ctx context.Context) []model.AppItem {
-	if _, err := exec.LookPath("omo"); err != nil {
-		return nil
-	}
-	vout, _ := exec.CommandContext(ctx, "omo", "--version").CombinedOutput()
-	cur := firstSemver(string(vout))
-	out, _ := exec.CommandContext(ctx, "omo", "update", "--dry-run").CombinedOutput()
-	parsedCur, latest := ParseOmoDryRun(string(out), cur)
-	if parsedCur != "" {
-		cur = parsedCur
-	}
-	return []model.AppItem{makeCLIItem("omo", "omo", cur, latest, "omo update", false)}
-}
-
-func (s *CLIToolsSource) checkClaude(ctx context.Context) []model.AppItem {
-	if _, err := exec.LookPath("claude"); err != nil {
-		return nil
-	}
-	vout, _ := exec.CommandContext(ctx, "claude", "--version").CombinedOutput()
-	cur := firstSemver(string(vout))
-	latest, _ := netutil.FetchNPMLatest(ctx, s.httpClient, "@anthropic-ai/claude-code")
-	return []model.AppItem{makeCLIItem("claude", "Claude Code", cur, latest, "claude update", false)}
-}
-
-func (s *CLIToolsSource) checkUV(ctx context.Context) []model.AppItem {
-	if _, err := exec.LookPath("uv"); err != nil {
-		return nil
-	}
-	vout, _ := exec.CommandContext(ctx, "uv", "--version").CombinedOutput()
-	cur := firstSemver(string(vout))
-	tag, _ := netutil.FetchGitHubLatestTag(ctx, s.noRedirect, "astral-sh/uv")
-	return []model.AppItem{makeCLIItem("uv", "uv", cur, model.NormalizeVersion(tag), "uv self update", false)}
-}
-
-func (s *CLIToolsSource) checkBun(ctx context.Context) []model.AppItem {
-	if _, err := exec.LookPath("bun"); err != nil {
-		return nil
-	}
-	vout, _ := exec.CommandContext(ctx, "bun", "--version").CombinedOutput()
-	cur := firstSemver(string(vout))
-	tag, _ := netutil.FetchGitHubLatestTag(ctx, s.noRedirect, "oven-sh/bun")
-	return []model.AppItem{makeCLIItem("bun", "Bun", cur, model.NormalizeVersion(tag), "bun upgrade", false)}
-}
-
-func (s *CLIToolsSource) checkRTK(ctx context.Context) []model.AppItem {
-	binPath, err := exec.LookPath("rtk")
+func (s *CLIToolsSource) checkConfiguredCLI(ctx context.Context, cfg CLIConfig, isUserEntry bool) (model.AppItem, bool) {
+	binPath, err := exec.LookPath(cfg.Bin)
 	if err != nil {
-		return nil
+		return model.AppItem{}, false
 	}
-	vout, _ := exec.CommandContext(ctx, binPath, "--version").CombinedOutput()
+	realPath := binPath
+	if resolved, rerr := filepath.EvalSymlinks(binPath); rerr == nil {
+		realPath = resolved
+	}
+	// For built-in catalog entries, avoid duplicating binaries managed by APT/Snap.
+	if !isUserEntry && (strings.HasPrefix(realPath, "/snap/") || (strings.HasPrefix(realPath, "/usr/bin/") && isDpkgOwned(ctx, realPath))) {
+		return model.AppItem{}, false
+	}
+
+	label := cfg.Name
+	if label == "" {
+		label = cfg.Bin
+	}
+
+	verArgs := cfg.VersionArgs
+	if len(verArgs) == 0 {
+		verArgs = []string{"--version"}
+	}
+	vout, _ := exec.CommandContext(ctx, binPath, verArgs...).CombinedOutput()
 	cur := firstSemver(string(vout))
-	tag, _ := netutil.FetchGitHubLatestTag(ctx, s.noRedirect, "rtk-ai/rtk")
-	latest := model.NormalizeVersion(tag)
-	it := makeCLIItem("rtk", "rtk", cur, latest, "Tải binary từ GitHub rtk-ai/rtk", false)
-	it.Meta["bin_path"] = binPath
-	it.Meta["tag"] = tag
-	return []model.AppItem{it}
-}
-
-func (s *CLIToolsSource) checkOllama(ctx context.Context) []model.AppItem {
-	binPath, err := exec.LookPath("ollama")
-	if err != nil {
-		return nil
-	}
-	vout, _ := exec.CommandContext(ctx, binPath, "--version").CombinedOutput()
-	cur := ParseOllamaVersion(string(vout))
-	tag, _ := netutil.FetchGitHubLatestTag(ctx, s.noRedirect, "ollama/ollama")
-	latest := model.NormalizeVersion(tag)
-	needsRoot := !isWritableDir(filepath.Dir(binPath))
-	it := makeCLIItem("ollama", "Ollama", cur, latest, "https://ollama.com/install.sh", needsRoot)
-	if needsRoot {
-		it.Meta["root_cmd"] = "curl -fsSL https://ollama.com/install.sh | sh"
-	}
-	return []model.AppItem{it}
-}
-
-func (s *CLIToolsSource) checkManualCLI(bin, label, updateCmd string) func(context.Context) []model.AppItem {
-	return func(ctx context.Context) []model.AppItem {
-		if _, err := exec.LookPath(bin); err != nil {
-			return nil
+	if strings.EqualFold(cfg.Bin, "ollama") {
+		if ov := ParseOllamaVersion(string(vout)); ov != "" {
+			cur = ov
 		}
-		vout, _ := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
-		cur := strings.TrimSpace(strings.Split(strings.TrimSpace(string(vout)), "\n")[0])
-		return []model.AppItem{{
-			ID:               "cli:" + bin,
-			Name:             label,
-			Group:            model.GroupCLI,
-			Source:           "cli",
-			InstalledVersion: cur,
-			Status:           model.StatusManual,
-			CanUpdate:        true,
-			Detail:           "Chạy trực tiếp: " + updateCmd,
-			Meta:             map[string]string{"tool": bin},
-		}}
 	}
-}
 
-func makeCLIItem(tool, label, cur, latest, detail string, needsRoot bool) model.AppItem {
-	status := model.StatusUpToDate
-	canUpdate := false
-	if latest == "" {
+	var latest string
+	hasCheckSource := cfg.CheckCmd != "" || cfg.GitHub != "" || cfg.NPM != "" || cfg.PyPI != ""
+
+	switch {
+	case cfg.CheckCmd != "":
+		cout, _ := runShellOutput(ctx, cfg.CheckCmd)
+		parsedCur, parsedLat := ParseGenericCheckOutput(string(cout), cur)
+		if parsedCur != "" {
+			cur = parsedCur
+		}
+		latest = parsedLat
+	case cfg.GitHub != "":
+		tag, _ := netutil.FetchGitHubLatestTag(ctx, s.noRedirect, cfg.GitHub)
+		latest = model.NormalizeVersion(tag)
+	case cfg.NPM != "":
+		latest, _ = netutil.FetchNPMLatest(ctx, s.httpClient, cfg.NPM)
+	case cfg.PyPI != "":
+		latest, _ = netutil.FetchPyPILatest(ctx, s.httpClient, cfg.PyPI)
+	}
+
+	needsRoot := cfg.NeedsRoot
+	if !needsRoot && cfg.UpdateCmd != "" && !isWritableDir(filepath.Dir(realPath)) {
+		needsRoot = true
+	}
+
+	detail := cfg.UpdateCmd
+	if detail == "" && cfg.GitHub != "" {
+		detail = "GitHub " + cfg.GitHub
+	}
+
+	var (
+		status    = model.StatusUpToDate
+		canUpdate = false
+		actionURL = ""
+	)
+	if !hasCheckSource {
+		if cfg.UpdateCmd != "" {
+			status = model.StatusManual
+			canUpdate = true
+			detail = "Chạy trực tiếp: " + cfg.UpdateCmd
+		} else {
+			status = model.StatusLocal
+		}
+	} else if latest == "" {
 		status = model.StatusUnknown
 	} else if model.IsNewer(cur, latest) {
 		status = model.StatusOutdated
-		canUpdate = true
+		if cfg.UpdateCmd != "" {
+			canUpdate = true
+		} else if cfg.GitHub != "" {
+			actionURL = fmt.Sprintf("https://github.com/%s/releases/latest", cfg.GitHub)
+		}
 	}
+
+	meta := map[string]string{
+		"tool":       cfg.Bin,
+		"bin_path":   binPath,
+		"update_cmd": cfg.UpdateCmd,
+	}
+	if needsRoot && cfg.UpdateCmd != "" {
+		meta["root_cmd"] = cfg.UpdateCmd
+	}
+
 	return model.AppItem{
-		ID:               "cli:" + tool,
+		ID:               "cli:" + strings.ToLower(cfg.Bin),
 		Name:             label,
 		Group:            model.GroupCLI,
 		Source:           "cli",
@@ -317,8 +295,16 @@ func makeCLIItem(tool, label, cur, latest, detail string, needsRoot bool) model.
 		CanUpdate:        canUpdate,
 		NeedsRoot:        needsRoot,
 		Detail:           detail,
-		Meta:             map[string]string{"tool": tool},
+		ActionURL:        actionURL,
+		Meta:             meta,
+	}, true
+}
+
+func isDpkgOwned(ctx context.Context, path string) bool {
+	if _, err := exec.LookPath("dpkg-query"); err != nil {
+		return false
 	}
+	return exec.CommandContext(ctx, "dpkg-query", "-S", path).Run() == nil
 }
 
 func isWritableDir(dir string) bool {
@@ -332,99 +318,32 @@ func isWritableDir(dir string) bool {
 	return true
 }
 
-func UpdateCLITool(ctx context.Context, client *http.Client, item model.AppItem, logFn model.LogFunc) error {
-	switch item.Meta["tool"] {
-	case "rustup":
-		return priv.StreamExec(ctx, logFn, "", "", "rustup", "update")
-	case "codegraph":
-		return priv.StreamExec(ctx, logFn, "", "", "codegraph", "upgrade")
-	case "cua-driver":
-		return priv.StreamExec(ctx, logFn, "", "", "cua-driver", "update", "--apply")
-	case "omo":
-		return priv.StreamExec(ctx, logFn, "", "", "omo", "update")
-	case "claude":
-		return priv.StreamExec(ctx, logFn, "", "", "claude", "update")
-	case "uv":
-		return priv.StreamExec(ctx, logFn, "", "", "uv", "self", "update")
-	case "bun":
-		return priv.StreamExec(ctx, logFn, "", "", "bun", "upgrade")
-	case "cursor-agent":
-		return priv.StreamExec(ctx, logFn, "", "", "cursor-agent", "update")
-	case "herdr":
-		return priv.StreamExec(ctx, logFn, "", "", "herdr", "update")
-	case "rtk":
-		return updateRTKBinary(ctx, item, logFn)
-	case "ollama":
-		return priv.StreamExec(ctx, logFn, "", "", "bash", "-c", "curl -fsSL https://ollama.com/install.sh | sh")
-	default:
+func needsShell(cmd string) bool {
+	return strings.ContainsAny(cmd, "|&;<>()$`\"'~*?")
+}
+
+func runShellOutput(ctx context.Context, cmdStr string) ([]byte, error) {
+	if needsShell(cmdStr) {
+		return exec.CommandContext(ctx, "bash", "-c", cmdStr).CombinedOutput()
+	}
+	fields := strings.Fields(cmdStr)
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("lệnh rỗng")
+	}
+	return exec.CommandContext(ctx, fields[0], fields[1:]...).CombinedOutput()
+}
+
+func UpdateCLITool(ctx context.Context, _ *http.Client, item model.AppItem, logFn model.LogFunc) error {
+	cmdStr := strings.TrimSpace(item.Meta["update_cmd"])
+	if cmdStr == "" {
 		return fmt.Errorf("không rõ lệnh cập nhật cho %s", item.Name)
 	}
-}
-
-func updateRTKBinary(ctx context.Context, item model.AppItem, logFn model.LogFunc) error {
-	tag := item.Meta["tag"]
-	binPath := item.Meta["bin_path"]
-	if tag == "" || binPath == "" {
-		return fmt.Errorf("thiếu tag hoặc đường dẫn rtk")
+	if needsShell(cmdStr) {
+		return priv.StreamExec(ctx, logFn, "", "", "bash", "-c", cmdStr)
 	}
-	arch := "x86_64"
-	if runtime.GOARCH == "arm64" {
-		arch = "aarch64"
+	fields := strings.Fields(cmdStr)
+	if len(fields) == 0 {
+		return fmt.Errorf("lệnh cập nhật rỗng cho %s", item.Name)
 	}
-	url := fmt.Sprintf("https://github.com/rtk-ai/rtk/releases/download/%s/rtk-%s-unknown-linux-musl.tar.gz", tag, arch)
-	tmpDir, err := os.MkdirTemp("", "updeck-rtk-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmpDir)
-
-	tarPath := filepath.Join(tmpDir, "rtk.tar.gz")
-	if logFn != nil {
-		logFn("Đang tải " + url)
-	}
-	lastPct := -1
-	if err := netutil.DownloadToFile(ctx, &http.Client{Timeout: 0}, url, tarPath, func(dl, total int64) {
-		if logFn != nil && total > 0 {
-			pct := int(dl * 100 / total)
-			if pct > 100 {
-				pct = 100
-			}
-			if pct != lastPct && (pct == 100 || pct-lastPct >= 2) {
-				lastPct = pct
-				logFn(fmt.Sprintf("PROGRESS:%d Đang tải rtk (%.1f / %.1f MB)", pct, float64(dl)/1048576, float64(total)/1048576))
-			}
-		}
-	}); err != nil {
-		return err
-	}
-	if err := priv.StreamExec(ctx, logFn, "", "", "tar", "-xzf", tarPath, "-C", tmpDir); err != nil {
-		return err
-	}
-	newBin := filepath.Join(tmpDir, "rtk")
-	if _, err := os.Stat(newBin); err != nil {
-		return fmt.Errorf("không tìm thấy binary rtk sau khi giải nén")
-	}
-	if err := os.Chmod(newBin, 0o755); err != nil {
-		return err
-	}
-	stage := binPath + ".new"
-	if err := moveFile(newBin, stage); err != nil {
-		return err
-	}
-	if err := os.Chmod(stage, 0o755); err != nil {
-		_ = os.Remove(stage)
-		return err
-	}
-	return os.Rename(stage, binPath)
-}
-
-func moveFile(src, dst string) error {
-	if err := os.Rename(src, dst); err == nil {
-		return nil
-	}
-	data, err := os.ReadFile(src)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(dst, data, 0o755)
+	return priv.StreamExec(ctx, logFn, "", "", fields[0], fields[1:]...)
 }

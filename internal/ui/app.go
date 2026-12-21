@@ -1248,6 +1248,64 @@ func buildVersionWidget(it model.AppItem) *C.GtkWidget {
 }
 
 func (a *App) renderScriptsManager() {
+	// Compact Custom CLI Discovery & clis.json section at top
+	cliCfgPath := a.mgr.CLIConfigPath()
+	userCLIs, _ := sources.LoadUserCLIs(cliCfgPath)
+
+	cliCard := C.ui_box_new(1, 0)
+	addCSSClass(cliCard, "group-card")
+	cliRow := C.ui_box_new(0, 12)
+	addCSSClass(cliRow, "app-row")
+	addCSSClass(cliRow, "app-row-last")
+
+	cliIcon := newIcon("utilities-terminal-symbolic", 16)
+	C.ui_widget_set_size_request(cliIcon, 34, 34)
+	C.ui_widget_set_hexpand(cliIcon, 0)
+	C.ui_widget_set_halign(cliIcon, C.int(alignCenter))
+	C.ui_widget_set_valign(cliIcon, C.int(alignCenter))
+	addCSSClass(cliIcon, "row-icon-wrap")
+	addCSSClass(cliIcon, "row-icon-cli")
+	C.ui_box_append(cliRow, cliIcon)
+
+	cliInfo := C.ui_box_new(1, 2)
+	C.ui_widget_set_hexpand(cliInfo, 1)
+	C.ui_widget_set_valign(cliInfo, C.int(alignCenter))
+	cliTop := C.ui_box_new(0, 7)
+	cliTitle := newLabel("CLI rời trên máy (clis.json)")
+	C.ui_label_set_xalign(cliTitle, 0.0)
+	addCSSClass(cliTitle, "app-name")
+	cliCnt := newLabel(fmt.Sprintf("%d tùy chỉnh", len(userCLIs)))
+	addCSSClass(cliCnt, "source-chip")
+	addCSSClass(cliCnt, "src-cli")
+	C.ui_box_append(cliTop, cliTitle)
+	C.ui_box_append(cliTop, cliCnt)
+	cliDet := newLabel(cliCfgPath + " · Tự quét binary ELF trong ~/.local/bin, ~/bin, ~/.cargo/bin, /usr/local/bin")
+	C.ui_label_set_xalign(cliDet, 0.0)
+	C.ui_widget_set_hexpand(cliDet, 1)
+	C.ui_label_set_ellipsize_end(cliDet)
+	addCSSClass(cliDet, "app-detail")
+	C.ui_box_append(cliInfo, cliTop)
+	C.ui_box_append(cliInfo, cliDet)
+	C.ui_box_append(cliRow, cliInfo)
+
+	discoverBtn := newButton("Quét CLI trên máy")
+	addCSSClass(discoverBtn, "row-action-btn")
+	C.ui_widget_set_valign(discoverBtn, C.int(alignCenter))
+	C.ui_widget_set_sensitive(discoverBtn, b2i(!a.busy))
+	setTooltip(discoverBtn, "Tự dò các CLI binary ELF trên máy có hỗ trợ update/check-update và thêm vào clis.json")
+	connectRow(discoverBtn, "clicked", func() { a.runDiscoverCLIs() })
+	C.ui_box_append(cliRow, discoverBtn)
+
+	editCLIBtn := newButton("Sửa clis.json")
+	addCSSClass(editCLIBtn, "row-action-btn")
+	C.ui_widget_set_valign(editCLIBtn, C.int(alignCenter))
+	connectRow(editCLIBtn, "clicked", func() { a.openCLIConfigEditor() })
+	C.ui_box_append(cliRow, editCLIBtn)
+
+	C.ui_box_append(cliCard, cliRow)
+	C.ui_widget_set_margins(cliCard, 0, 0, 0, 12)
+	C.ui_box_append(a.listBox, cliCard)
+
 	scriptsDir := a.mgr.ScriptsDir()
 	scripts, err := sources.ListScripts(scriptsDir)
 	setLabelText(a.cntScripts, fmt.Sprintf("%d", len(scripts)))
@@ -1650,6 +1708,141 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 			C.ui_window_close(dlg)
 			setLabelText(a.statusLbl, "Đã lưu script: "+savedPath)
 			a.updateSidebarCounts()
+			a.renderList()
+			a.startScan()
+		}),
+	)
+
+	C.ui_window_connect_close_request(dlg, regClose(func() {
+		unregPerm(modalIDs)
+		trimMemory()
+	}))
+
+	C.ui_window_set_child(dlg, box)
+	C.ui_window_present(dlg)
+}
+
+func (a *App) runDiscoverCLIs() {
+	if a.busy {
+		return
+	}
+	a.clearLog()
+	a.setLogOpen(true)
+	a.setBusy(true, "Đang quét các CLI rời trên máy...")
+	a.appendLog("=== Quét & tự phát hiện CLI trong ~/.local/bin, ~/bin, ~/.cargo/bin, /usr/local/bin ===")
+
+	go func() {
+		added, cfgPath, err := sources.DiscoverAndSaveCLIs(context.Background(), a.mgr.Home())
+		idleAdd(func() {
+			if err != nil {
+				a.appendLog(fmt.Sprintf("[LỖI] Quét CLI thất bại: %v", err))
+				a.setBusy(false, fmt.Sprintf("Lỗi quét CLI: %v", err))
+				a.renderList()
+				return
+			}
+			if len(added) == 0 {
+				a.appendLog(fmt.Sprintf("[XONG] Không phát hiện thêm CLI mới nào (%s).", cfgPath))
+				a.setBusy(false, "Không phát hiện thêm CLI mới.")
+				a.renderList()
+				return
+			}
+			a.appendLog(fmt.Sprintf("[OK] Đã thêm %d CLI vào %s:", len(added), cfgPath))
+			for _, c := range added {
+				chk := c.CheckCmd
+				if chk == "" && c.GitHub != "" {
+					chk = "github:" + c.GitHub
+				}
+				if chk == "" {
+					chk = "thủ công"
+				}
+				a.appendLog(fmt.Sprintf("  + %s (check: %s · update: %s)", c.Bin, chk, c.UpdateCmd))
+			}
+			a.busy = false
+			a.startScan()
+		})
+	}()
+}
+
+func (a *App) openCLIConfigEditor() {
+	cfgPath := a.mgr.CLIConfigPath()
+	initial := sources.CLIConfigTemplate
+	if raw, err := os.ReadFile(cfgPath); err == nil && len(strings.TrimSpace(string(raw))) > 0 {
+		initial = string(raw)
+	}
+
+	var dlg *C.GtkWidget
+	withCStr("Chỉnh sửa CLI tùy chỉnh (clis.json)", func(cs *C.char) {
+		dlg = C.ui_modal_window_new_resizable(a.win, cs, 760, 580)
+	})
+
+	box := C.ui_box_new(1, 10)
+	C.ui_widget_set_margins(box, 16, 16, 14, 14)
+
+	guideCard := C.ui_box_new(1, 0)
+	addCSSClass(guideCard, "contract-card")
+	guideLbl := newLabel(sources.CLIConfigGuide)
+	C.ui_label_set_xalign(guideLbl, 0.0)
+	C.ui_widget_set_halign(guideLbl, C.int(alignStart))
+	C.ui_box_append(guideCard, guideLbl)
+	C.ui_box_append(box, guideCard)
+
+	edScroll := C.ui_scrolled_window_new(1, 280)
+	addCSSClass(edScroll, "editor-scroll")
+	var editor *C.GtkWidget
+	withCStr(initial, func(cs *C.char) {
+		editor = C.ui_text_view_new_editor(cs)
+	})
+	addCSSClass(editor, "editor-view")
+	C.ui_scrolled_window_set_child(edScroll, editor)
+	C.ui_box_append(box, edScroll)
+
+	feedbackLbl := newLabel("")
+	C.ui_widget_set_halign(feedbackLbl, C.int(alignStart))
+	C.ui_label_set_ellipsize_end(feedbackLbl)
+	addCSSClass(feedbackLbl, "editor-feedback")
+	C.ui_widget_set_visible(feedbackLbl, 0)
+	C.ui_box_append(box, feedbackLbl)
+
+	setFeedback := func(msg string, isErr bool) {
+		setLabelText(feedbackLbl, msg)
+		removeCSSClass(feedbackLbl, "editor-feedback-ok")
+		removeCSSClass(feedbackLbl, "editor-feedback-err")
+		if isErr {
+			addCSSClass(feedbackLbl, "editor-feedback-err")
+		} else {
+			addCSSClass(feedbackLbl, "editor-feedback-ok")
+		}
+		C.ui_widget_set_visible(feedbackLbl, 1)
+	}
+
+	btnRow := C.ui_box_new(0, 8)
+	sp := C.ui_box_new(0, 0)
+	C.ui_widget_set_hexpand(sp, 1)
+	C.ui_box_append(btnRow, sp)
+	cancelBtn := newButton("Hủy")
+	saveBtn := newButton("Lưu & Quét lại")
+	addCSSClass(saveBtn, "suggested-action")
+	addCSSClass(saveBtn, "primary-cta")
+	C.ui_box_append(btnRow, cancelBtn)
+	C.ui_box_append(btnRow, saveBtn)
+	C.ui_box_append(box, btnRow)
+
+	var modalIDs []C.uint
+	modalIDs = append(modalIDs,
+		connectPerm(cancelBtn, "clicked", func() { C.ui_window_close(dlg) }),
+		connectPerm(saveBtn, "clicked", func() {
+			raw := getTextViewText(editor)
+			parsed, err := sources.ParseCLIConfigJSON([]byte(raw))
+			if err != nil {
+				setFeedback(err.Error(), true)
+				return
+			}
+			if err := sources.SaveUserCLIs(cfgPath, parsed); err != nil {
+				setFeedback("Không thể lưu clis.json: "+err.Error(), true)
+				return
+			}
+			C.ui_window_close(dlg)
+			setLabelText(a.statusLbl, fmt.Sprintf("Đã lưu %d CLI tùy chỉnh vào %s", len(parsed), cfgPath))
 			a.renderList()
 			a.startScan()
 		}),

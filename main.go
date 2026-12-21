@@ -30,6 +30,7 @@ func main() {
 
 	checkFlag := flag.Bool("check", false, "Quét tất cả ứng dụng và in kết quả ra terminal (không mở GUI)")
 	jsonFlag := flag.Bool("json", false, "Xuất kết quả quét dưới dạng JSON")
+	discoverCLIFlag := flag.Bool("discover-cli", false, "Tự quét các CLI rời trên máy và lưu cấu hình vào ~/.config/updeck/clis.json")
 	installFlag := flag.Bool("install", false, "Tự cài đặt binary vào ~/.local/bin, tạo shortcut menu và script mặc định")
 	uninstallFlag := flag.Bool("uninstall", false, "Gỡ bỏ binary khỏi ~/.local/bin và shortcut menu (giữ lại cấu hình)")
 	verFlag := flag.Bool("version", false, "Hiển thị phiên bản updeck")
@@ -37,6 +38,13 @@ func main() {
 
 	if *verFlag {
 		fmt.Printf("updeck %s\n", appVersion)
+		return
+	}
+	if *discoverCLIFlag {
+		if err := cli.RunDiscoverCLI(context.Background(), "", os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "Lỗi quét CLI: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 	if *installFlag {
