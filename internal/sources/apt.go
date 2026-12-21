@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"ubuntu-updater/internal/model"
@@ -29,6 +31,9 @@ type aptUpgrade struct {
 var (
 	aptUpgradableRe = regexp.MustCompile(`^([^/\s]+)/\S+\s+(\S+)\s+\S+\s+\[upgradable from:\s+([^\]]+)\]`)
 	aptLocalPkgRe   = regexp.MustCompile(`^([^/\s]+)/\S+\s+\S+\s+\S+\s+\[installed,local\]`)
+	aptUpgradedRe   = regexp.MustCompile(`^(\d+)\s+upgraded,\s+(\d+)\s+newly installed`)
+	aptNeedToGetRe  = regexp.MustCompile(`(?i)Need to get\s+(?:[0-9.,]+\s*[kMG]?B/)?([0-9.,]+)\s*([kMG]?B)`)
+	aptGetLineRe    = regexp.MustCompile(`^Get:\d+\s+\S+\s+\S+\s+(\S+)\s+\S+\s+\S+\s+\[([0-9.,]+\s*[kMG]?B)\]`)
 )
 
 // APTCacheTime returns the mtime of the APT cache file if available.
@@ -237,4 +242,225 @@ func queryInstalledDesktopVersions(ctx context.Context, desktopPkgs, localPkgs m
 		}
 	}
 	return out
+}
+
+// aptProgressTracker wraps an APT log callback to emit structured PROGRESS:<0-100>
+// lines during long non-TTY apt-get downloads and dpkg install phases.
+type aptProgressTracker struct {
+	logFn       model.LogFunc
+	archivesDir string
+	initialDebs map[string]bool
+
+	mu          sync.Mutex
+	totalPkgs   int
+	totalBytes  int64
+	gotBytes    int64
+	downloading bool
+	installStep int
+	lastPct     int
+	sawActivity bool
+	stopCh      chan struct{}
+	stopOnce    sync.Once
+}
+
+func newAPTProgressTracker(logFn model.LogFunc, archivesDir string) *aptProgressTracker {
+	if archivesDir == "" {
+		archivesDir = "/var/cache/apt/archives"
+	}
+	initDebs := make(map[string]bool)
+	if entries, err := os.ReadDir(archivesDir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".deb") {
+				initDebs[e.Name()] = true
+			}
+		}
+	}
+	return &aptProgressTracker{
+		logFn:       logFn,
+		archivesDir: archivesDir,
+		initialDebs: initDebs,
+		lastPct:     -1,
+		stopCh:      make(chan struct{}),
+	}
+}
+
+func parseAPTSizeBytes(numStr, unit string) int64 {
+	v, err := strconv.ParseFloat(strings.ReplaceAll(numStr, ",", "."), 64)
+	if err != nil || v <= 0 {
+		return 0
+	}
+	switch strings.ToUpper(unit) {
+	case "GB":
+		return int64(v * 1000 * 1000 * 1000)
+	case "MB":
+		return int64(v * 1000 * 1000)
+	case "KB":
+		return int64(v * 1000)
+	default:
+		return int64(v)
+	}
+}
+
+func formatMB(b int64) string {
+	return fmt.Sprintf("%.1f MB", float64(b)/1_000_000.0)
+}
+
+func (t *aptProgressTracker) emitLocked(pct int, msg string) {
+	if t.logFn == nil {
+		return
+	}
+	if pct < t.lastPct {
+		pct = t.lastPct
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	t.lastPct = pct
+	t.sawActivity = true
+	t.logFn(fmt.Sprintf("PROGRESS:%d %s", pct, msg))
+}
+
+func (t *aptProgressTracker) startPollerLocked() {
+	if t.downloading {
+		return
+	}
+	t.downloading = true
+	go func() {
+		ticker := time.NewTicker(1 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-t.stopCh:
+				return
+			case <-ticker.C:
+				t.pollArchives()
+			}
+		}
+	}()
+}
+
+func (t *aptProgressTracker) pollArchives() {
+	entries, err := os.ReadDir(t.archivesDir)
+	if err != nil {
+		return
+	}
+	var added int64
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".deb") || t.initialDebs[e.Name()] {
+			continue
+		}
+		if info, ierr := e.Info(); ierr == nil {
+			added += info.Size()
+		}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.downloading || t.totalBytes <= 0 || added <= t.gotBytes {
+		return
+	}
+	t.gotBytes = added
+	if added > t.totalBytes {
+		added = t.totalBytes
+	}
+	pct := 2 + int(added*72/t.totalBytes)
+	if pct > 74 {
+		pct = 74
+	}
+	t.emitLocked(pct, fmt.Sprintf("Đang tải gói APT (%s / %s)...", formatMB(added), formatMB(t.totalBytes)))
+}
+
+func (t *aptProgressTracker) Log(line string) {
+	if t.logFn != nil {
+		t.logFn(line)
+	}
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if m := aptUpgradedRe.FindStringSubmatch(trimmed); len(m) == 3 {
+		u, _ := strconv.Atoi(m[1])
+		n, _ := strconv.Atoi(m[2])
+		if u+n > 0 {
+			t.totalPkgs = u + n
+		}
+		return
+	}
+	if m := aptNeedToGetRe.FindStringSubmatch(trimmed); len(m) == 3 {
+		t.totalBytes = parseAPTSizeBytes(m[1], m[2])
+		if t.totalBytes > 0 {
+			t.emitLocked(2, fmt.Sprintf("Đang tải gói APT (%s)...", formatMB(t.totalBytes)))
+			t.startPollerLocked()
+		}
+		return
+	}
+	if m := aptGetLineRe.FindStringSubmatch(trimmed); len(m) == 3 {
+		pct := t.lastPct
+		if pct < 4 {
+			pct = 4
+		}
+		msg := fmt.Sprintf("Đang tải %s (%s)...", m[1], m[2])
+		if t.totalBytes > 0 {
+			msg = fmt.Sprintf("Đang tải %s (%s · tổng %s)...", m[1], m[2], formatMB(t.totalBytes))
+		}
+		t.emitLocked(pct, msg)
+		t.startPollerLocked()
+		return
+	}
+	if strings.HasPrefix(trimmed, "Fetched ") {
+		t.downloading = false
+		t.emitLocked(75, "Đã tải xong gói APT — đang cài đặt...")
+		return
+	}
+	if strings.HasPrefix(trimmed, "Unpacking ") {
+		t.downloading = false
+		t.installStep++
+		if fs := strings.Fields(strings.TrimPrefix(trimmed, "Unpacking ")); len(fs) > 0 {
+			t.emitLocked(t.installPctLocked(), fmt.Sprintf("Đang giải nén %s...", fs[0]))
+		}
+		return
+	}
+	if strings.HasPrefix(trimmed, "Setting up ") {
+		t.downloading = false
+		t.installStep++
+		if fs := strings.Fields(strings.TrimPrefix(trimmed, "Setting up ")); len(fs) > 0 {
+			t.emitLocked(t.installPctLocked(), fmt.Sprintf("Đang cấu hình %s...", fs[0]))
+		}
+		return
+	}
+	if strings.HasPrefix(trimmed, "Processing triggers") {
+		t.downloading = false
+		t.emitLocked(98, "Đang hoàn tất cấu hình hệ thống...")
+	}
+}
+
+func (t *aptProgressTracker) installPctLocked() int {
+	steps := t.totalPkgs * 2
+	if steps < 2 {
+		steps = 2
+	}
+	pct := 75 + (t.installStep*22)/steps
+	if pct > 97 {
+		pct = 97
+	}
+	return pct
+}
+
+func (t *aptProgressTracker) Finish(err error) {
+	t.Stop()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err == nil && t.sawActivity {
+		t.emitLocked(100, "Hoàn tất cập nhật APT")
+	}
+}
+
+func (t *aptProgressTracker) Stop() {
+	t.mu.Lock()
+	t.downloading = false
+	t.mu.Unlock()
+	t.stopOnce.Do(func() { close(t.stopCh) })
 }

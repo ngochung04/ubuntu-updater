@@ -6,6 +6,7 @@ APP_ID="antigravity"
 APP_NAME="Antigravity"
 APP_DIR_NAME="Antigravity"
 APP_BIN="antigravity"
+ALT_APP_BIN="antigravity-app"
 DOWNLOAD_PAGE="https://antigravity.google/download"
 
 case "$(uname -m)" in
@@ -27,6 +28,11 @@ trim_quotes() {
   printf '%s\n' "$s"
 }
 
+has_real_bin() {
+  local dir=$1
+  ([ -x "$dir/$APP_BIN" ] && [ ! -L "$dir/$APP_BIN" ]) || ([ -x "$dir/$ALT_APP_BIN" ] && [ ! -L "$dir/$ALT_APP_BIN" ])
+}
+
 is_safe_dir() {
   local dir=$1 real
   [ -d "$dir" ] || return 1
@@ -34,7 +40,7 @@ is_safe_dir() {
   case "$real" in
     /|/bin|/sbin|/usr|/usr/bin|/usr/sbin|/usr/local|/usr/local/bin|/opt|"$HOME"|"$HOME/bin"|"$HOME/.local"|"$HOME/.local/bin"|"$HOME/Applications") return 1 ;;
   esac
-  [ -x "$real/$APP_BIN" ] && [ ! -L "$real/$APP_BIN" ] || return 1
+  has_real_bin "$real" || return 1
   [ -d "$real/resources" ] || [ -f "$real/.installed-version" ]
 }
 
@@ -42,12 +48,12 @@ is_pkg_managed() {
   local real
   real=$(readlink -f "$1" 2>/dev/null || echo "$1")
   case "$real" in /usr/local/*) ;; /usr/*) return 0 ;; esac
-  command -v dpkg-query >/dev/null 2>&1 && dpkg-query -S "$real/$APP_BIN" >/dev/null 2>&1
+  command -v dpkg-query >/dev/null 2>&1 && (dpkg-query -S "$real/$APP_BIN" >/dev/null 2>&1 || dpkg-query -S "$real/$ALT_APP_BIN" >/dev/null 2>&1)
 }
 
 extract_paths() {
-  local q="'" dq='"'
-  grep -oE "(${dq}/[^${dq}[:cntrl:]]+/(bin/)?${APP_BIN}${dq}|${q}/[^${q}[:cntrl:]]+/(bin/)?${APP_BIN}${q}|(^|[[:space:]=])/[^${q}${dq}[:space:]]+/(bin/)?${APP_BIN}([[:space:]]|\$))" <<<"$1" 2>/dev/null \
+  local q="'" dq='"' bins="(${APP_BIN}|${ALT_APP_BIN})"
+  grep -oE "(${dq}/[^${dq}[:cntrl:]]+/(bin/)?${bins}${dq}|${q}/[^${q}[:cntrl:]]+/(bin/)?${bins}${q}|(^|[[:space:]=])/[^${q}${dq}[:space:]]+/(bin/)?${bins}([[:space:]]|\$))" <<<"$1" 2>/dev/null \
     | sed -E 's/^[[:space:]=]+//; s/[[:space:]]+$//' || true
 }
 
@@ -83,9 +89,11 @@ from_path_or_wrapper() {
 }
 
 detect_dir() {
-  local cmd_path found d f line match base sub cand
-  cmd_path=$(command -v "$APP_BIN" 2>/dev/null || true)
-  if [ -n "$cmd_path" ] && found=$(from_path_or_wrapper "$cmd_path"); then echo "$found"; return 0; fi
+  local cmd_path found d f line match base sub cand b
+  for b in "$APP_BIN" "$ALT_APP_BIN"; do
+    cmd_path=$(command -v "$b" 2>/dev/null || true)
+    if [ -n "$cmd_path" ] && found=$(from_path_or_wrapper "$cmd_path"); then echo "$found"; return 0; fi
+  done
   for d in "${XDG_DATA_HOME:-$HOME/.local/share}/applications" "/usr/local/share/applications" "/usr/share/applications"; do
     [ -d "$d" ] || continue
     for f in "$d"/*.desktop; do
@@ -183,9 +191,19 @@ PY
     echo "Đang giải nén $APP_NAME..."
     tar -xzf "$tar_path" -C "$extract_dir"
     rm -f "$tar_path"
-    if [ -x "$extract_dir/$APP_BIN" ]; then extracted="$extract_dir"
-    else extracted=$(find "$extract_dir" -mindepth 1 -maxdepth 1 -type d -print -quit); extracted=${extracted:-$extract_dir}; fi
-    [ -x "$extracted/$APP_BIN" ] || { echo "Không thấy binary $APP_BIN trong gói tải về." >&2; exit 1; }
+    extracted=""
+    if has_real_bin "$extract_dir"; then
+      extracted="$extract_dir"
+    else
+      for d in "$extract_dir"/*/; do
+        [ -d "$d" ] || continue
+        if has_real_bin "${d%/}"; then extracted="${d%/}"; break; fi
+      done
+    fi
+    [ -n "$extracted" ] || { echo "Không thấy binary $APP_BIN / $ALT_APP_BIN trong gói tải về." >&2; exit 1; }
+    if [ ! -e "$extracted/$APP_BIN" ] && [ -x "$extracted/$ALT_APP_BIN" ]; then
+      ln -s "$ALT_APP_BIN" "$extracted/$APP_BIN"
+    fi
     backup="${dest}.bak-updater"; rm -rf "$backup"
     mv "$dest" "$backup"
     if ! mv "$extracted" "$dest" 2>/dev/null; then

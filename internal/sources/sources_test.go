@@ -237,3 +237,41 @@ func TestValidateScriptContractAndDefaultSeeding(t *testing.T) {
 		}
 	}
 }
+
+func TestAPTProgressTracker(t *testing.T) {
+	dir := t.TempDir()
+	// Existing cached .deb should be ignored in download delta
+	if err := os.WriteFile(filepath.Join(dir, "old.deb"), make([]byte, 5000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var progress []string
+	tr := newAPTProgressTracker(func(line string) {
+		if strings.HasPrefix(line, "PROGRESS:") {
+			progress = append(progress, line)
+		}
+	}, dir)
+	defer tr.Stop()
+
+	tr.Log("2 upgraded, 0 newly installed, 0 to remove and 3 not upgraded.")
+	tr.Log("Need to get 468 MB of archives.")
+	tr.Log("Get:1 https://packages.microsoft.com/repos/code stable/main amd64 code amd64 1.151.1 [263 MB]")
+	tr.Log("Get:2 https://downloads.claude.ai/claude-desktop/apt/stable stable/main amd64 claude-desktop amd64 19.39161.4 [204 MB]")
+	tr.Log("Fetched 468 MB in 52s (9,000 kB/s)")
+	tr.Log("Unpacking claude-desktop (19.39161.4) over (19.28495.1) ...")
+	tr.Log("Unpacking code (1.151.1) over (1.151.0) ...")
+	tr.Log("Setting up code (1.151.1) ...")
+	tr.Log("Setting up claude-desktop (19.39161.4) ...")
+	tr.Log("Processing triggers for desktop-file-utils (0.27-2build1) ...")
+	tr.Finish(nil)
+
+	if len(progress) < 7 {
+		t.Fatalf("expected >=7 progress updates, got %d: %v", len(progress), progress)
+	}
+	if !strings.HasPrefix(progress[0], "PROGRESS:2 ") {
+		t.Errorf("first progress = %q, want PROGRESS:2 ...", progress[0])
+	}
+	if last := progress[len(progress)-1]; !strings.HasPrefix(last, "PROGRESS:100 ") {
+		t.Errorf("last progress = %q, want PROGRESS:100 ...", last)
+	}
+}

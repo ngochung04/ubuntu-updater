@@ -97,6 +97,7 @@ func StreamExec(ctx context.Context, logFn model.LogFunc, dir, stdin, name strin
 				logFn(line)
 			}
 		}
+		_, _ = io.Copy(io.Discard, pr)
 	}()
 
 	waitErr := cmd.Wait()

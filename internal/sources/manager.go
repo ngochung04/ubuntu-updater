@@ -197,7 +197,10 @@ func (m *Manager) UpdateItems(ctx context.Context, items []model.AppItem, askPas
 		if priv.HasSafeApt() {
 			if aptFullUpgrade {
 				log("=== Cập nhật toàn bộ APT qua safe-apt ===")
-				if err := priv.RunSafeApt(ctx, askPass, logFn, "upgrade"); err != nil {
+				tr := newAPTProgressTracker(logFn, "")
+				err := priv.RunSafeApt(ctx, askPass, tr.Log, "upgrade")
+				tr.Finish(err)
+				if err != nil {
 					log(fmt.Sprintf("[LỖI] safe-apt upgrade: %v", err))
 					failed = append(failed, "apt-upgrade")
 				}
@@ -217,7 +220,10 @@ func (m *Manager) UpdateItems(ctx context.Context, items []model.AppItem, askPas
 			if len(allowed) > 0 && !aptFullUpgrade {
 				log(fmt.Sprintf("=== Cập nhật %d gói APT qua safe-apt ===", len(allowed)))
 				args := append([]string{"install"}, allowed...)
-				if err := priv.RunSafeApt(ctx, askPass, logFn, args...); err != nil {
+				tr := newAPTProgressTracker(logFn, "")
+				err := priv.RunSafeApt(ctx, askPass, tr.Log, args...)
+				tr.Finish(err)
+				if err != nil {
 					log(fmt.Sprintf("[LỖI] safe-apt install: %v", err))
 					failed = append(failed, "apt")
 				}
@@ -249,7 +255,10 @@ func (m *Manager) UpdateItems(ctx context.Context, items []model.AppItem, askPas
 
 	if len(rootShellCmds) > 0 {
 		log(fmt.Sprintf("=== Chạy %d tác vụ quyền quản trị (1 lần pkexec) ===", len(rootShellCmds)))
-		if err := priv.RunPkexecBatch(ctx, logFn, rootShellCmds); err != nil {
+		tr := newAPTProgressTracker(logFn, "")
+		err := priv.RunPkexecBatch(ctx, tr.Log, rootShellCmds)
+		tr.Finish(err)
+		if err != nil {
 			log(fmt.Sprintf("[LỖI] pkexec batch: %v", err))
 			failed = append(failed, "pkexec")
 		}
