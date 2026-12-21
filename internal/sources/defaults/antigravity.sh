@@ -204,6 +204,10 @@ PY
     if [ ! -e "$extracted/$APP_BIN" ] && [ -x "$extracted/$ALT_APP_BIN" ]; then
       ln -s "$ALT_APP_BIN" "$extracted/$APP_BIN"
     fi
+    real_bin="$APP_BIN"
+    if [ -x "$extracted/$ALT_APP_BIN" ] && [ ! -L "$extracted/$ALT_APP_BIN" ]; then
+      real_bin="$ALT_APP_BIN"
+    fi
     backup="${dest}.bak-updater"; rm -rf "$backup"
     mv "$dest" "$backup"
     if ! mv "$extracted" "$dest" 2>/dev/null; then
@@ -211,6 +215,17 @@ PY
     fi
     rm -rf "$backup"
     printf '%s\n' "$latest" > "$dest/.installed-version"
+    # Sync StartupWMClass in user .desktop files pointing to $dest so GNOME Dock keeps the icon matched.
+    user_apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    if [ -d "$user_apps" ]; then
+      for f in "$user_apps"/*.desktop; do
+        [ -f "$f" ] && [ -w "$f" ] && grep -qF "$dest/" "$f" 2>/dev/null || continue
+        if grep -qE "^StartupWMClass=(${APP_BIN}|${ALT_APP_BIN})$" "$f" 2>/dev/null; then
+          sed -i -E "s/^StartupWMClass=(${APP_BIN}|${ALT_APP_BIN})$/StartupWMClass=${real_bin}/" "$f"
+        fi
+      done
+      command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$user_apps" 2>/dev/null || true
+    fi
     echo "Đã cập nhật tại chỗ $APP_NAME -> $latest ($dest), giữ nguyên toàn bộ path & symlink."
     ;;
   *)
