@@ -21,9 +21,9 @@ import (
 	"sync"
 	"syscall"
 
-	"ubuntu-updater/internal/config"
-	"ubuntu-updater/internal/model"
-	"ubuntu-updater/internal/sources"
+	"updeck/internal/config"
+	"updeck/internal/model"
+	"updeck/internal/sources"
 )
 
 //go:embed style.css
@@ -109,7 +109,7 @@ func Run(mgr *sources.Manager, version string) int {
 		filter:        filterOutdated,
 	}
 
-	withCStr("dev.hungdn.UbuntuUpdater", func(cs *C.char) {
+	withCStr("dev.hungdn.Updeck", func(cs *C.char) {
 		a.gtkApp = C.ui_app_new(cs)
 	})
 	C.ui_app_connect_activate(a.gtkApp, regPerm(func() {
@@ -144,7 +144,7 @@ func (a *App) buildUI() {
 		C.ui_load_css(cs)
 	})
 
-	withCStr("Ubuntu Updater", func(cs *C.char) {
+	withCStr("Updeck", func(cs *C.char) {
 		a.win = C.ui_app_window_new(a.gtkApp, cs, 1080, 740)
 	})
 
@@ -271,7 +271,7 @@ func (a *App) buildUI() {
 
 	selfTop := C.ui_box_new(0, 6)
 	C.ui_widget_set_hexpand(selfTop, 0)
-	selfTitle := newLabel("Ubuntu Updater")
+	selfTitle := newLabel("Updeck")
 	C.ui_widget_set_halign(selfTitle, C.int(alignStart))
 	C.ui_widget_set_hexpand(selfTitle, 1)
 	addCSSClass(selfTitle, "self-card-title")
@@ -616,7 +616,7 @@ func (a *App) updateSelfCard() {
 		addCSSClass(a.selfStatusLbl, "self-card-notice")
 		setLabelText(a.selfStatusLbl, "Đã cài bản v"+a.selfUpdatedTo)
 		setButtonLabel(a.selfBtn, "Khởi động lại")
-		setTooltip(a.selfBtn, "Đóng và mở lại Ubuntu Updater phiên bản v"+a.selfUpdatedTo)
+		setTooltip(a.selfBtn, "Đóng và mở lại Updeck phiên bản v"+a.selfUpdatedTo)
 		C.ui_widget_set_visible(a.selfBtn, 1)
 		C.ui_widget_set_sensitive(a.selfBtn, b2i(!a.busy))
 		return
@@ -629,7 +629,7 @@ func (a *App) updateSelfCard() {
 		setLabelText(a.selfStatusLbl, "Có phiên bản mới v"+latest)
 		if a.selfItem.CanUpdate {
 			setButtonLabel(a.selfBtn, "Cập nhật v"+latest)
-			setTooltip(a.selfBtn, "Tải và cập nhật Ubuntu Updater lên v"+latest)
+			setTooltip(a.selfBtn, "Tải và cập nhật Updeck lên v"+latest)
 		} else {
 			setButtonLabel(a.selfBtn, "Tải v"+latest)
 			setTooltip(a.selfBtn, "Mở trang phát hành GitHub cho v"+latest)
@@ -671,21 +671,21 @@ func (a *App) startSelfUpdate(item model.AppItem) {
 	latest := strings.TrimPrefix(item.LatestVersion, "v")
 	a.clearLog()
 	a.setLogOpen(true)
-	a.setBusy(true, fmt.Sprintf("Đang cập nhật Ubuntu Updater lên v%s...", latest))
+	a.setBusy(true, fmt.Sprintf("Đang cập nhật Updeck lên v%s...", latest))
 	a.renderList()
 
 	go func() {
 		err := a.mgr.UpdateItems(context.Background(), []model.AppItem{item}, a.promptSudoPassword, a.appendLog)
 		idleAdd(func() {
 			if err != nil {
-				a.appendLog(fmt.Sprintf("[LỖI] Cập nhật Ubuntu Updater thất bại: %v", err))
-				a.setBusy(false, fmt.Sprintf("Cập nhật Ubuntu Updater lỗi: %v", err))
+				a.appendLog(fmt.Sprintf("[LỖI] Cập nhật Updeck thất bại: %v", err))
+				a.setBusy(false, fmt.Sprintf("Cập nhật Updeck lỗi: %v", err))
 			} else {
 				a.selfUpdatedTo = latest
 				if p := item.Meta["exe_path"]; p != "" {
 					a.selfExePath = p
 				}
-				a.setBusy(false, fmt.Sprintf("Đã cập nhật Ubuntu Updater lên v%s — bấm Khởi động lại để dùng bản mới", latest))
+				a.setBusy(false, fmt.Sprintf("Đã cập nhật Updeck lên v%s — bấm Khởi động lại để dùng bản mới", latest))
 			}
 			a.updateSelfCard()
 			a.renderList()
@@ -1513,9 +1513,9 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 
 	// Collapsible mandatory contract guide (expanded by default when adding new script)
 	guideOpen := isNew
-	guideToggle := newButton("▾ Chuẩn bắt buộc để script hoạt động với Ubuntu Updater")
+	guideToggle := newButton("▾ Chuẩn bắt buộc để script hoạt động với Updeck")
 	if !guideOpen {
-		setButtonLabel(guideToggle, "▸ Chuẩn bắt buộc để script hoạt động với Ubuntu Updater")
+		setButtonLabel(guideToggle, "▸ Chuẩn bắt buộc để script hoạt động với Updeck")
 	}
 	C.ui_widget_set_halign(guideToggle, C.int(alignStart))
 	addCSSClass(guideToggle, "group-action-btn")
@@ -1535,9 +1535,9 @@ func (a *App) openScriptEditor(existingName, initialContent string, isNew bool) 
 		guideOpen = !guideOpen
 		C.ui_widget_set_visible(guideCard, b2i(guideOpen))
 		if guideOpen {
-			setButtonLabel(guideToggle, "▾ Chuẩn bắt buộc để script hoạt động với Ubuntu Updater")
+			setButtonLabel(guideToggle, "▾ Chuẩn bắt buộc để script hoạt động với Updeck")
 		} else {
-			setButtonLabel(guideToggle, "▸ Chuẩn bắt buộc để script hoạt động với Ubuntu Updater")
+			setButtonLabel(guideToggle, "▸ Chuẩn bắt buộc để script hoạt động với Updeck")
 		}
 	}))
 

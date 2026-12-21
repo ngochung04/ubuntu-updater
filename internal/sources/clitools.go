@@ -12,9 +12,9 @@ import (
 	"strings"
 	"sync"
 
-	"ubuntu-updater/internal/model"
-	"ubuntu-updater/internal/netutil"
-	"ubuntu-updater/internal/priv"
+	"updeck/internal/model"
+	"updeck/internal/netutil"
+	"updeck/internal/priv"
 )
 
 type CLIToolsSource struct {
@@ -372,7 +372,7 @@ func updateRTKBinary(ctx context.Context, item model.AppItem, logFn model.LogFun
 		arch = "aarch64"
 	}
 	url := fmt.Sprintf("https://github.com/rtk-ai/rtk/releases/download/%s/rtk-%s-unknown-linux-musl.tar.gz", tag, arch)
-	tmpDir, err := os.MkdirTemp("", "ubuntu-updater-rtk-*")
+	tmpDir, err := os.MkdirTemp("", "updeck-rtk-*")
 	if err != nil {
 		return err
 	}

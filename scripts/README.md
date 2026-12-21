@@ -1,6 +1,6 @@
-# Drop-in Update Scripts (`~/.config/ubuntu-updater/scripts/`)
+# Drop-in Update Scripts (`~/.config/updeck/scripts/`)
 
-Every executable file (`chmod +x`) placed in `~/.config/ubuntu-updater/scripts/` is automatically scanned in parallel by `ubuntu-updater`.
+Every executable file (`chmod +x`) placed in `~/.config/updeck/scripts/` is automatically scanned in parallel by `updeck`.
 
 ## Two-Command Contract
 

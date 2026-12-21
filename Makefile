@@ -1,10 +1,10 @@
 GO ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/go/bin/go)
-VERSION ?= $(shell v=$$(git describe --tags --abbrev=0 2>/dev/null); v=$${v#v}; [ -n "$$v" ] && echo "$$v" || echo 0.1.0)
-BIN := bin/ubuntu-updater
-INSTALL_BIN := $(HOME)/.local/bin/ubuntu-updater
-DESKTOP_DST := $(HOME)/.local/share/applications/ubuntu-updater.desktop
+VERSION ?= $(shell v=$$(git describe --tags --abbrev=0 2>/dev/null); v=$${v#v}; [ -n "$$v" ] && echo "$$v" || echo 0.2.0)
+BIN := bin/updeck
+INSTALL_BIN := $(HOME)/.local/bin/updeck
+DESKTOP_DST := $(HOME)/.local/share/applications/updeck.desktop
 SCRIPTS_SRC := internal/sources/defaults
-SCRIPTS_DST := $(HOME)/.config/ubuntu-updater/scripts
+SCRIPTS_DST := $(HOME)/.config/updeck/scripts
 
 .PHONY: build build-raw test install install-scripts clean
 

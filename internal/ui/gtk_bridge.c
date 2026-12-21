@@ -82,7 +82,7 @@ void ui_malloc_trim(void) {
 }
 
 GtkWidget *ui_app_window_new(GtkApplication *app, const char *title, int w, int h) {
-    gtk_window_set_default_icon_name("ubuntu-updater");
+    gtk_window_set_default_icon_name("updeck");
     GtkWidget *win = gtk_application_window_new(app);
     gtk_window_set_title(GTK_WINDOW(win), title);
     gtk_window_set_default_size(GTK_WINDOW(win), w, h);

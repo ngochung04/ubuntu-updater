@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"ubuntu-updater/internal/model"
+	"updeck/internal/model"
 )
 
 const SafeAptPath = "/usr/local/sbin/safe-apt"
@@ -163,7 +163,7 @@ func RunPkexecBatch(ctx context.Context, logFn model.LogFunc, commands []string)
 	if len(commands) == 0 {
 		return nil
 	}
-	f, err := os.CreateTemp("", "ubuntu-updater-root-*.sh")
+	f, err := os.CreateTemp("", "updeck-root-*.sh")
 	if err != nil {
 		return err
 	}

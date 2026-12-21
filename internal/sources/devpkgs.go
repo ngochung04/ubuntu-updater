@@ -11,9 +11,9 @@ import (
 	"strings"
 	"sync"
 
-	"ubuntu-updater/internal/model"
-	"ubuntu-updater/internal/netutil"
-	"ubuntu-updater/internal/priv"
+	"updeck/internal/model"
+	"updeck/internal/netutil"
+	"updeck/internal/priv"
 )
 
 type DevPkgsSource struct {

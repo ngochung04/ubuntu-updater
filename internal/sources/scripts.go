@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"ubuntu-updater/internal/model"
-	"ubuntu-updater/internal/priv"
+	"updeck/internal/model"
+	"updeck/internal/priv"
 )
 
 type ScriptsSource struct {
@@ -22,16 +22,19 @@ type ScriptsSource struct {
 }
 
 func ScriptsDir(home string) string {
+	if env := strings.TrimSpace(os.Getenv("UPDECK_SCRIPTS_DIR")); env != "" {
+		return env
+	}
 	if env := strings.TrimSpace(os.Getenv("UBUNTU_UPDATER_SCRIPTS_DIR")); env != "" {
 		return env
 	}
-	return filepath.Join(home, ".config", "ubuntu-updater", "scripts")
+	return filepath.Join(home, ".config", "updeck", "scripts")
 }
 
 func NewScriptsSource(home string) *ScriptsSource {
 	dir := ScriptsDir(home)
 	// Seed default scripts on first run so the standalone binary works on any Ubuntu machine.
-	if strings.TrimSpace(os.Getenv("UBUNTU_UPDATER_SCRIPTS_DIR")) == "" {
+	if strings.TrimSpace(os.Getenv("UPDECK_SCRIPTS_DIR")) == "" && strings.TrimSpace(os.Getenv("UBUNTU_UPDATER_SCRIPTS_DIR")) == "" {
 		_ = EnsureDefaultScripts(dir)
 	}
 	return &ScriptsSource{dir: dir}
@@ -249,7 +252,7 @@ type ScriptInfo struct {
 	SizeBytes   int64
 }
 
-const ScriptContractGuide = `CHUẨN BẮT BUỘC ĐỂ SCRIPT CHẠY VỚI UBUNTU UPDATER:
+const ScriptContractGuide = `CHUẨN BẮT BUỘC ĐỂ SCRIPT CHẠY VỚI UPDECK:
 1. Dòng đầu tiên phải có shebang hợp lệ (vd: #!/usr/bin/env bash hoặc #!/usr/bin/env python3).
 2. Hỗ trợ đủ 2 tham số:
    • <script> check  → thoát mã 0 trong ≤15s, CHỈ in JSON hợp lệ ra stdout (1 object {...} hoặc mảng [...], in [] nếu app chưa cài). Mọi log debug phải ghi ra stderr (>&2).
@@ -354,7 +357,7 @@ func ValidateScriptSyntax(rawName, content string) (warnings []string, err error
 		syntaxCmd = "sh"
 	}
 	if syntaxCmd != "" {
-		tmp, terr := os.CreateTemp("", "ubuntu-updater-syntax-*.sh")
+		tmp, terr := os.CreateTemp("", "updeck-syntax-*.sh")
 		if terr == nil {
 			tmpPath := tmp.Name()
 			defer os.Remove(tmpPath)
@@ -517,7 +520,7 @@ func TestScriptContent(ctx context.Context, scriptName, content string) ([]model
 	if err != nil {
 		name = "test.sh"
 	}
-	tmpDir, err := os.MkdirTemp("", "ubuntu-updater-test-*")
+	tmpDir, err := os.MkdirTemp("", "updeck-test-*")
 	if err != nil {
 		return nil, "", err
 	}

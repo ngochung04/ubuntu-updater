@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Drop-in ubuntu-updater script for standalone .deb packages ([installed,local]).
+# Drop-in updeck script for standalone .deb packages ([installed,local]).
 # Checks upstream releases (zero GitHub API quota via HEAD /releases/latest)
-# and installs selected .deb packages in one pkexec batch, keeping downloads in ~/Downloads/ubuntu-updater.
+# and installs selected .deb packages in one pkexec batch, keeping downloads in ~/Downloads/updeck.
 set -euo pipefail
 
 cmd="${1:-}"
@@ -52,7 +52,7 @@ def gh_latest_tag(repo: str) -> str:
     req = urllib.request.Request(
         f"https://github.com/{repo}/releases/latest",
         method="HEAD",
-        headers={"User-Agent": "ubuntu-updater/1.0"},
+        headers={"User-Agent": "updeck/1.0"},
     )
     try:
         no_redir.open(req, timeout=10)
@@ -65,7 +65,7 @@ def gh_latest_tag(repo: str) -> str:
 
 def docker_desktop_latest() -> tuple[str, str]:
     url = f"https://desktop.docker.com/linux/main/{arch}/appcast.xml"
-    req = urllib.request.Request(url, headers={"User-Agent": "ubuntu-updater/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "updeck/1.0"})
     with urllib.request.urlopen(req, timeout=12) as resp:
         text = resp.read().decode("utf-8", errors="replace")
     for enc in re.findall(r"<enclosure\b[^>]*>", text):
@@ -166,7 +166,7 @@ PY
 import os, platform, re, subprocess, sys, urllib.request
 
 arch = "arm64" if platform.machine() in ("aarch64", "arm64") else "amd64"
-dl_dir = os.path.expanduser("~/Downloads/ubuntu-updater")
+dl_dir = os.path.expanduser("~/Downloads/updeck")
 os.makedirs(dl_dir, exist_ok=True)
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -182,7 +182,7 @@ def gh_latest_tag(repo: str) -> str:
     req = urllib.request.Request(
         f"https://github.com/{repo}/releases/latest",
         method="HEAD",
-        headers={"User-Agent": "ubuntu-updater/1.0"},
+        headers={"User-Agent": "updeck/1.0"},
     )
     try:
         no_redir.open(req, timeout=10)
@@ -207,7 +207,7 @@ def resolve_deb(pkg: str) -> tuple[str, str]:
         return f"https://github.com/cloudflare/cloudflared/releases/download/{tag}/cloudflared-linux-{arch}.deb", f"cloudflared_{v}_{arch}.deb"
     if pkg == "docker-desktop":
         url = f"https://desktop.docker.com/linux/main/{arch}/appcast.xml"
-        req = urllib.request.Request(url, headers={"User-Agent": "ubuntu-updater/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "updeck/1.0"})
         with urllib.request.urlopen(req, timeout=12) as resp:
             text = resp.read().decode("utf-8", errors="replace")
         for enc in re.findall(r"<enclosure\b[^>]*>", text):
@@ -224,7 +224,7 @@ for pkg in sys.argv[1:]:
     dest = os.path.join(dl_dir, fname)
     part = dest + ".part"
     print(f"Đang tải {pkg}: {url}", flush=True)
-    req = urllib.request.Request(url, headers={"User-Agent": "ubuntu-updater/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "updeck/1.0"})
     with urllib.request.urlopen(req) as resp, open(part, "wb") as f:
         total = int(resp.headers.get("Content-Length") or 0)
         got = 0

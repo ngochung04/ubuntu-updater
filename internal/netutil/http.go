@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const userAgent = "ubuntu-updater/1.0"
+const userAgent = "updeck/1.0"
 
 // DefaultClient returns a shared HTTP client with sensible timeouts.
 func DefaultClient() *http.Client {

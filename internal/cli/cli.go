@@ -8,8 +8,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"ubuntu-updater/internal/model"
-	"ubuntu-updater/internal/sources"
+	"updeck/internal/model"
+	"updeck/internal/sources"
 )
 
 func RunCheck(ctx context.Context, mgr *sources.Manager, asJSON bool, out io.Writer) error {
@@ -40,7 +40,7 @@ func RunCheck(ctx context.Context, mgr *sources.Manager, asJSON bool, out io.Wri
 		cacheStr = report.APTCacheTime.Format("15:04 02/01")
 	}
 
-	fmt.Fprintf(out, "Ubuntu Updater — Đã quét %d app trong %.1fs (%d có bản mới, %d thủ công) · APT: %s (cache %s)\n",
+	fmt.Fprintf(out, "Updeck — Đã quét %d app trong %.1fs (%d có bản mới, %d thủ công) · APT: %s (cache %s)\n",
 		total, report.DurationSec, outdated, manual, aptMode, cacheStr)
 
 	if outdated == 0 {

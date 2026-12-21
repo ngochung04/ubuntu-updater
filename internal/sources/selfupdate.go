@@ -13,11 +13,11 @@ import (
 	"runtime"
 	"strings"
 
-	"ubuntu-updater/internal/model"
-	"ubuntu-updater/internal/netutil"
+	"updeck/internal/model"
+	"updeck/internal/netutil"
 )
 
-const DefaultSelfUpdateRepo = "ngochung04/ubuntu-updater"
+const DefaultSelfUpdateRepo = "ngochung04/updeck"
 
 type SelfUpdateSource struct {
 	currentVersion string
@@ -27,7 +27,10 @@ type SelfUpdateSource struct {
 }
 
 func NewSelfUpdateSource(currentVersion string, hc, nrc *http.Client) *SelfUpdateSource {
-	repo := strings.TrimSpace(os.Getenv("UBUNTU_UPDATER_REPO"))
+	repo := strings.TrimSpace(os.Getenv("UPDECK_REPO"))
+	if repo == "" {
+		repo = strings.TrimSpace(os.Getenv("UBUNTU_UPDATER_REPO"))
+	}
 	if repo == "" {
 		repo = DefaultSelfUpdateRepo
 	}
@@ -58,8 +61,8 @@ func (s *SelfUpdateSource) Scan(ctx context.Context) ([]model.AppItem, error) {
 	if err != nil {
 		// Repo has no releases yet or offline: report current version cleanly without noisy errors.
 		return []model.AppItem{{
-			ID:               "self:ubuntu-updater",
-			Name:             "Ubuntu Updater",
+			ID:               "self:updeck",
+			Name:             "Updeck",
 			Group:            model.GroupManualDeb,
 			Source:           "self",
 			InstalledVersion: cur,
@@ -71,7 +74,7 @@ func (s *SelfUpdateSource) Scan(ctx context.Context) ([]model.AppItem, error) {
 	}
 
 	latest := model.NormalizeVersion(tag)
-	assetName := fmt.Sprintf("ubuntu-updater-linux-%s", runtime.GOARCH)
+	assetName := fmt.Sprintf("updeck-linux-%s", runtime.GOARCH)
 	dlURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", s.repo, tag, assetName)
 	sumsURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/SHA256SUMS", s.repo, tag)
 
@@ -88,8 +91,8 @@ func (s *SelfUpdateSource) Scan(ctx context.Context) ([]model.AppItem, error) {
 	}
 
 	return []model.AppItem{{
-		ID:               "self:ubuntu-updater",
-		Name:             "Ubuntu Updater",
+		ID:               "self:updeck",
+		Name:             "Updeck",
 		Group:            model.GroupManualDeb,
 		Source:           "self",
 		InstalledVersion: cur,
@@ -133,15 +136,15 @@ func UpdateSelf(ctx context.Context, client *http.Client, item model.AppItem, lo
 	tag := item.Meta["tag"]
 
 	if dlURL == "" || exePath == "" {
-		return fmt.Errorf("thiếu thông tin tải bản mới cho Ubuntu Updater")
+		return fmt.Errorf("thiếu thông tin tải bản mới cho Updeck")
 	}
 
-	stage := filepath.Join(filepath.Dir(exePath), ".ubuntu-updater.new")
+	stage := filepath.Join(filepath.Dir(exePath), ".updeck.new")
 	_ = os.Remove(stage)
 	defer os.Remove(stage)
 
 	if logFn != nil {
-		logFn(fmt.Sprintf("Đang tải Ubuntu Updater %s từ %s...", tag, dlURL))
+		logFn(fmt.Sprintf("Đang tải Updeck %s từ %s...", tag, dlURL))
 	}
 	lastPct := -1
 	dlClient := client
@@ -156,7 +159,7 @@ func UpdateSelf(ctx context.Context, client *http.Client, item model.AppItem, lo
 			}
 			if pct != lastPct && (pct == 100 || pct-lastPct >= 2) {
 				lastPct = pct
-				logFn(fmt.Sprintf("PROGRESS:%d Đang tải Ubuntu Updater (%.1f / %.1f MB)", pct, float64(dl)/1048576, float64(total)/1048576))
+				logFn(fmt.Sprintf("PROGRESS:%d Đang tải Updeck (%.1f / %.1f MB)", pct, float64(dl)/1048576, float64(total)/1048576))
 			}
 		}
 	})
@@ -194,7 +197,7 @@ func UpdateSelf(ctx context.Context, client *http.Client, item model.AppItem, lo
 		return fmt.Errorf("không thể thay thế binary tại %s: %w", exePath, err)
 	}
 	if logFn != nil {
-		logFn(fmt.Sprintf("Đã cập nhật Ubuntu Updater lên %s tại %s — hãy đóng và mở lại app để dùng bản mới!", tag, exePath))
+		logFn(fmt.Sprintf("Đã cập nhật Updeck lên %s tại %s — hãy đóng và mở lại app để dùng bản mới!", tag, exePath))
 	}
 	return nil
 }

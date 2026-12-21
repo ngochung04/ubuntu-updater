@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"ubuntu-updater/internal/model"
+	"updeck/internal/model"
 )
 
 type SnapSource struct{}

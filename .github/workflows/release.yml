@@ -35,14 +35,16 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           if [ -z "$VERSION" ] || [ "$VERSION" = "main" ] || [ "$VERSION" = "master" ]; then
-            VERSION="0.1.0"
+            VERSION="0.2.0"
           fi
           CGO_ENABLED=1 go build -trimpath \
             -ldflags="-s -w -X main.appVersion=${VERSION}" \
-            -o ubuntu-updater-linux-amd64 .
-          upx --best --lzma ubuntu-updater-linux-amd64
-          sha256sum ubuntu-updater-linux-amd64 > SHA256SUMS
-          ls -lh ubuntu-updater-linux-amd64 SHA256SUMS
+            -o updeck-linux-amd64 .
+          upx --best --lzma updeck-linux-amd64
+          # Keep legacy asset alias so v0.1.x ubuntu-updater users can self-update seamlessly.
+          cp updeck-linux-amd64 ubuntu-updater-linux-amd64
+          sha256sum updeck-linux-amd64 ubuntu-updater-linux-amd64 > SHA256SUMS
+          ls -lh updeck-linux-amd64 ubuntu-updater-linux-amd64 SHA256SUMS
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -50,5 +52,6 @@ jobs:
         with:
           generate_release_notes: true
           files: |
+            updeck-linux-amd64
             ubuntu-updater-linux-amd64
             SHA256SUMS

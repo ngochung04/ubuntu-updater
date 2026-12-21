@@ -7,14 +7,15 @@ import (
 	"os"
 	"runtime/debug"
 
-	"ubuntu-updater/internal/cli"
-	"ubuntu-updater/internal/envpath"
-	"ubuntu-updater/internal/selfinstall"
-	"ubuntu-updater/internal/sources"
-	"ubuntu-updater/internal/ui"
+	"updeck/internal/cli"
+	"updeck/internal/config"
+	"updeck/internal/envpath"
+	"updeck/internal/selfinstall"
+	"updeck/internal/sources"
+	"updeck/internal/ui"
 )
 
-var appVersion = "0.1.0"
+var appVersion = "0.2.0"
 
 func main() {
 	// Keep Go heap compact and return freed memory aggressively.
@@ -25,16 +26,17 @@ func main() {
 	}
 
 	envpath.EnsureUserPATH("")
+	config.MigrateLegacyConfig("")
 
 	checkFlag := flag.Bool("check", false, "Quét tất cả ứng dụng và in kết quả ra terminal (không mở GUI)")
 	jsonFlag := flag.Bool("json", false, "Xuất kết quả quét dưới dạng JSON")
 	installFlag := flag.Bool("install", false, "Tự cài đặt binary vào ~/.local/bin, tạo shortcut menu và script mặc định")
 	uninstallFlag := flag.Bool("uninstall", false, "Gỡ bỏ binary khỏi ~/.local/bin và shortcut menu (giữ lại cấu hình)")
-	verFlag := flag.Bool("version", false, "Hiển thị phiên bản ubuntu-updater")
+	verFlag := flag.Bool("version", false, "Hiển thị phiên bản updeck")
 	flag.Parse()
 
 	if *verFlag {
-		fmt.Printf("ubuntu-updater %s\n", appVersion)
+		fmt.Printf("updeck %s\n", appVersion)
 		return
 	}
 	if *installFlag {

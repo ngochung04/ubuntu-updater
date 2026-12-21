@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"ubuntu-updater/internal/model"
-	"ubuntu-updater/internal/priv"
+	"updeck/internal/model"
+	"updeck/internal/priv"
 )
 
 type APTSource struct{}

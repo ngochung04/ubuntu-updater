@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="ngochung04/ubuntu-updater"
-ASSET="ubuntu-updater-linux-amd64"
+REPO="ngochung04/updeck"
+ASSET="updeck-linux-amd64"
 VERSION="${VERSION:-latest}"
 
 if [ "$(uname -s)" != "Linux" ]; then
-  echo "Lỗi: ubuntu-updater chỉ hỗ trợ Linux (Ubuntu 24.04+)." >&2
+  echo "Error: updeck only supports Linux (Ubuntu 24.04+)." >&2
   exit 1
 fi
 
 ARCH="$(uname -m)"
 if [ "$ARCH" != "x86_64" ] && [ "$ARCH" != "amd64" ]; then
-  echo "Lỗi: hiện chỉ có bản build sẵn cho x86_64/amd64 (máy hiện tại: $ARCH)." >&2
+  echo "Error: prebuilt binaries are currently available for x86_64/amd64 only (detected: $ARCH)." >&2
   exit 1
 fi
 
@@ -29,7 +29,7 @@ fetch() {
   elif command -v wget >/dev/null 2>&1; then
     wget -q --show-progress "$url" -O "$out"
   else
-    echo "Lỗi: cần cài curl hoặc wget để tải xuống." >&2
+    echo "Error: curl or wget is required to download updeck." >&2
     exit 1
   fi
 }
@@ -37,12 +37,12 @@ fetch() {
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
-echo "Đang tải ${ASSET} (${VERSION}) từ ${REPO}..."
+echo "Downloading ${ASSET} (${VERSION}) from ${REPO}..."
 fetch "${BASE_URL}/${ASSET}" "${TMPDIR}/${ASSET}"
 
 if command -v sha256sum >/dev/null 2>&1; then
   if fetch "${BASE_URL}/SHA256SUMS" "${TMPDIR}/SHA256SUMS" 2>/dev/null; then
-    echo "Đang xác thực SHA-256..."
+    echo "Verifying SHA-256 checksum..."
     (cd "$TMPDIR" && grep " ${ASSET}$" SHA256SUMS | sha256sum -c --status -)
   fi
 fi
@@ -52,6 +52,6 @@ chmod +x "${TMPDIR}/${ASSET}"
 
 if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
   echo
-  echo "Lưu ý: ~/.local/bin chưa có trong PATH hiện tại. Mở lại terminal hoặc thêm:"
+  echo "Note: ~/.local/bin is not in your current PATH. Restart your shell or add:"
   echo '  export PATH="$HOME/.local/bin:$PATH"'
 fi

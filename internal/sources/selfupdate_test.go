@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ubuntu-updater/internal/model"
+	"updeck/internal/model"
 )
 
 func TestUpdateSelfVerifiesELFAndSHA256(t *testing.T) {
@@ -20,10 +20,10 @@ func TestUpdateSelfVerifiesELFAndSHA256(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/ubuntu-updater-linux-amd64":
+		case "/updeck-linux-amd64":
 			_, _ = w.Write(elfPayload)
 		case "/SHA256SUMS":
-			_, _ = w.Write([]byte(sumHex + "  ubuntu-updater-linux-amd64\n"))
+			_, _ = w.Write([]byte(sumHex + "  updeck-linux-amd64\n"))
 		case "/bad.html":
 			_, _ = w.Write([]byte("<html>404 Not Found</html>"))
 		default:
@@ -32,7 +32,7 @@ func TestUpdateSelfVerifiesELFAndSHA256(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	exePath := filepath.Join(t.TempDir(), "ubuntu-updater")
+	exePath := filepath.Join(t.TempDir(), "updeck")
 	if err := os.WriteFile(exePath, []byte{0x7f, 'E', 'L', 'F', 1, 2, 3}, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestUpdateSelfVerifiesELFAndSHA256(t *testing.T) {
 	badItem := model.AppItem{
 		Meta: map[string]string{
 			"tag":          "v0.2.0",
-			"asset_name":   "ubuntu-updater-linux-amd64",
+			"asset_name":   "updeck-linux-amd64",
 			"download_url": srv.URL + "/bad.html",
 			"exe_path":     exePath,
 		},
@@ -54,8 +54,8 @@ func TestUpdateSelfVerifiesELFAndSHA256(t *testing.T) {
 	goodItem := model.AppItem{
 		Meta: map[string]string{
 			"tag":           "v0.2.0",
-			"asset_name":    "ubuntu-updater-linux-amd64",
-			"download_url":  srv.URL + "/ubuntu-updater-linux-amd64",
+			"asset_name":    "updeck-linux-amd64",
+			"download_url":  srv.URL + "/updeck-linux-amd64",
 			"checksums_url": srv.URL + "/SHA256SUMS",
 			"exe_path":      exePath,
 		},

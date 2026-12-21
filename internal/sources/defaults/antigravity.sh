@@ -174,7 +174,7 @@ case "${1:-}" in
     python3 - "$url" "$tar_path" "$APP_NAME" <<'PY'
 import sys, urllib.request
 url, dest, label = sys.argv[1], sys.argv[2], sys.argv[3]
-req = urllib.request.Request(url, headers={"User-Agent": "ubuntu-updater/1.0"})
+req = urllib.request.Request(url, headers={"User-Agent": "updeck/1.0"})
 with urllib.request.urlopen(req) as resp, open(dest, "wb") as f:
     total = int(resp.headers.get("Content-Length") or 0)
     got = 0; last_pct = -1

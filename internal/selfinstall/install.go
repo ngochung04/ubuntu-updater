@@ -9,15 +9,16 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ubuntu-updater/internal/sources"
+	"updeck/internal/config"
+	"updeck/internal/sources"
 )
 
-//go:embed ubuntu-updater.svg
+//go:embed updeck.svg
 var appIconSVG []byte
 
 const desktopTemplate = `[Desktop Entry]
 Type=Application
-Name=Ubuntu Updater
+Name=Updeck
 GenericName=Quản lý cập nhật ứng dụng
 Comment=Quét và cập nhật tập trung APT, Snap, CLI, global packages và script tùy chỉnh
 Exec=%s
@@ -25,11 +26,13 @@ Icon=%s
 Terminal=false
 Categories=System;PackageManager;
 StartupNotify=true
-StartupWMClass=dev.hungdn.UbuntuUpdater
+StartupWMClass=dev.hungdn.Updeck
 `
 
-// Install copies srcExe into ~/.local/bin/ubuntu-updater, creates the .desktop launcher,
-// and ensures default update scripts exist in ~/.config/ubuntu-updater/scripts/.
+// Install copies srcExe into ~/.local/bin/updeck, creates the .desktop launcher & icon,
+// migrates any legacy ~/.config/ubuntu-updater config, cleans up legacy desktop entries,
+// creates a compatibility symlink ~/.local/bin/ubuntu-updater -> updeck,
+// and ensures default update scripts exist in ~/.config/updeck/scripts/.
 func Install(srcExe, home string, out io.Writer) error {
 	if home == "" {
 		var err error
@@ -49,14 +52,20 @@ func Install(srcExe, home string, out io.Writer) error {
 		srcExe = real
 	}
 
+	// Preserve existing user favorites & scripts from legacy ~/.config/ubuntu-updater.
+	config.MigrateLegacyConfig(home)
+
 	binDir := filepath.Join(home, ".local", "bin")
-	dstBin := filepath.Join(binDir, "ubuntu-updater")
+	dstBin := filepath.Join(binDir, "updeck")
+	legacyBin := filepath.Join(binDir, "ubuntu-updater")
 	appsDir := filepath.Join(home, ".local", "share", "applications")
-	dstDesktop := filepath.Join(appsDir, "ubuntu-updater.desktop")
+	dstDesktop := filepath.Join(appsDir, "updeck.desktop")
+	legacyDesktop := filepath.Join(appsDir, "ubuntu-updater.desktop")
 	iconThemeDir := filepath.Join(home, ".local", "share", "icons", "hicolor")
 	iconDir := filepath.Join(iconThemeDir, "scalable", "apps")
-	dstIcon := filepath.Join(iconDir, "ubuntu-updater.svg")
-	scriptsDir := filepath.Join(home, ".config", "ubuntu-updater", "scripts")
+	dstIcon := filepath.Join(iconDir, "updeck.svg")
+	legacyIcon := filepath.Join(iconDir, "ubuntu-updater.svg")
+	scriptsDir := filepath.Join(home, ".config", "updeck", "scripts")
 
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		return err
@@ -75,6 +84,13 @@ func Install(srcExe, home string, out io.Writer) error {
 		}
 	}
 
+	// Maintain a compatibility symlink ~/.local/bin/ubuntu-updater -> updeck.
+	tmpLink := legacyBin + ".tmp"
+	_ = os.Remove(tmpLink)
+	if err := os.Symlink("updeck", tmpLink); err == nil {
+		_ = os.Rename(tmpLink, legacyBin)
+	}
+
 	if err := os.WriteFile(dstIcon, appIconSVG, 0o644); err != nil {
 		return fmt.Errorf("không thể cài icon vào %s: %w", dstIcon, err)
 	}
@@ -83,6 +99,10 @@ func Install(srcExe, home string, out io.Writer) error {
 	if err := os.WriteFile(dstDesktop, []byte(desktopContent), 0o644); err != nil {
 		return fmt.Errorf("không thể tạo file .desktop: %w", err)
 	}
+
+	// Remove legacy desktop shortcut & icon to avoid duplicate entries in Show Apps.
+	_ = os.Remove(legacyDesktop)
+	_ = os.Remove(legacyIcon)
 
 	if err := sources.InstallDefaultScripts(scriptsDir, false); err != nil {
 		return fmt.Errorf("không thể tạo script mặc định: %w", err)
@@ -96,13 +116,14 @@ func Install(srcExe, home string, out io.Writer) error {
 		fmt.Fprintf(out, "Shortcut menu app:  %s\n", dstDesktop)
 		fmt.Fprintf(out, "Thư mục script:     %s\n", scriptsDir)
 		if !pathContainsDir(os.Getenv("PATH"), binDir) {
-			fmt.Fprintf(out, "Lưu ý: thêm %s vào PATH để gõ thẳng lệnh 'ubuntu-updater'.\n", binDir)
+			fmt.Fprintf(out, "Lưu ý: thêm %s vào PATH để gõ thẳng lệnh 'updeck'.\n", binDir)
 		}
 	}
 	return nil
 }
 
-// Uninstall removes ~/.local/bin/ubuntu-updater and the .desktop shortcut while keeping user config/scripts.
+// Uninstall removes ~/.local/bin/updeck, the .desktop shortcut, icon, and legacy alias symlink
+// while keeping user config/scripts in ~/.config/updeck.
 func Uninstall(home string, out io.Writer) error {
 	if home == "" {
 		var err error
@@ -111,17 +132,22 @@ func Uninstall(home string, out io.Writer) error {
 			return err
 		}
 	}
-	dstBin := filepath.Join(home, ".local", "bin", "ubuntu-updater")
+	binDir := filepath.Join(home, ".local", "bin")
+	dstBin := filepath.Join(binDir, "updeck")
+	legacyBin := filepath.Join(binDir, "ubuntu-updater")
 	appsDir := filepath.Join(home, ".local", "share", "applications")
-	dstDesktop := filepath.Join(appsDir, "ubuntu-updater.desktop")
+	dstDesktop := filepath.Join(appsDir, "updeck.desktop")
 	iconThemeDir := filepath.Join(home, ".local", "share", "icons", "hicolor")
-	dstIcon := filepath.Join(iconThemeDir, "scalable", "apps", "ubuntu-updater.svg")
-	cfgDir := filepath.Join(home, ".config", "ubuntu-updater")
+	dstIcon := filepath.Join(iconThemeDir, "scalable", "apps", "updeck.svg")
+	cfgDir := filepath.Join(home, ".config", "updeck")
 
 	for _, p := range []string{dstBin, dstDesktop, dstIcon} {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			return err
 		}
+	}
+	if target, err := os.Readlink(legacyBin); err == nil && (target == "updeck" || target == dstBin) {
+		_ = os.Remove(legacyBin)
 	}
 	refreshDesktopCaches(appsDir, iconThemeDir)
 	if out != nil {

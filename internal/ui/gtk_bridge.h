@@ -1,5 +1,5 @@
-#ifndef UBUNTU_UPDATER_GTK_BRIDGE_H
-#define UBUNTU_UPDATER_GTK_BRIDGE_H
+#ifndef UPDECK_GTK_BRIDGE_H
+#define UPDECK_GTK_BRIDGE_H
 
 #include <gtk/gtk.h>
 

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ubuntu-updater/internal/model"
+	"updeck/internal/model"
 )
 
 func TestParseAptUpgradable(t *testing.T) {

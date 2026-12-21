@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drop-in ubuntu-updater script for JetBrains IDEs (~/Applications & Toolbox).
+# Drop-in updeck script for JetBrains IDEs (~/Applications & Toolbox).
 # Reports latest release + official download URL (does not overwrite a running IDE).
 set -euo pipefail
 
@@ -49,7 +49,7 @@ for info_path in sorted(set(found)):
     api_code = API_MAP.get(code, code)
     url = f"https://data.services.jetbrains.com/products/releases?code={api_code}&latest=true&type=release"
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "ubuntu-updater/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "updeck/1.0"})
         with urllib.request.urlopen(req, timeout=12) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         rels = data.get(api_code) or []
