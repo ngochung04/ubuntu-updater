@@ -1,10 +1,12 @@
 # Drop-in Update Scripts (`~/.config/ubuntu-updater/scripts/`)
 
-Mọi file có quyền thực thi (`chmod +x`) nằm trong `~/.config/ubuntu-updater/scripts/` sẽ tự động được `ubuntu-updater` quét song song khi khởi động và khi bấm **Quét lại**.
+Every executable file (`chmod +x`) placed in `~/.config/ubuntu-updater/scripts/` is automatically scanned in parallel by `ubuntu-updater`.
 
-## Giao ước 2 lệnh
+## Two-Command Contract
 
-1. **`<script> check`** — in ra stdout 1 JSON object `{...}` hoặc mảng JSON `[{...}, ...]` (trống hoặc `[]` nếu app chưa cài trên máy):
+### 1. `<script> check`
+
+Exit `0` within 15 seconds and write **only** valid JSON to `stdout` — either a single object `{...}` or an array `[{...}, ...]` (output `[]` if the app is not installed). Send debug messages to `stderr` (`>&2`).
 
 ```json
 {
@@ -17,26 +19,51 @@ Mọi file có quyền thực thi (`chmod +x`) nằm trong `~/.config/ubuntu-upd
 }
 ```
 
-Các trường tùy chọn: `source` (mặc định là tên file script), `group` (`manual_deb` | `cli` | `dev_pkg` | `system`), `status` (`outdated` | `up_to_date` | `manual` | `local` — bỏ trống sẽ tự so `installed` vs `latest`), `compare_mode` (`"base"` chỉ so phần trước dấu `-`), `action_url` (hiện nút `Tải về ↗`), `needs_root`.
+**Fields:**
+- **Required:** `name`
+- **Recommended:** `id`, `installed`, `latest`, `detail`
+- **Optional:**
+  - `source`: Source badge label (defaults to the script filename without extension)
+  - `group`: `manual_deb` | `cli` | `dev_pkg` | `system`
+  - `status`: `outdated` | `up_to_date` | `manual` | `local` (auto-detected from `installed` vs `latest` when omitted)
+  - `can_update`: `true` | `false`
+  - `compare_mode`: `"base"` to compare only the version prefix before `-`
+  - `action_url`: External download link shown as a download button when `can_update` is `false`
+  - `needs_root`: `true` if the update requires elevated privileges
 
-2. **`<script> update [id1 id2 ...]`** — chạy lệnh cập nhật và in log ra stdout/stderr (sẽ stream realtime vào khung Nhật ký của app).
-   - Muốn hiển thị thanh tiến trình `%` thay vì in nhiều dòng log, chỉ cần in dòng dạng:
-     `PROGRESS:42 Đang tải MyApp (12.5 / 30.0 MB)`
+### 2. `<script> update [id1 id2 ...]`
 
-## Mẫu thêm app mới (10 dòng)
+Perform the update in place (preserving existing paths and symlinks) and stream output to `stdout`/`stderr`.
+
+To drive the UI percentage progress bar instead of flooding the log drawer, print lines in this format:
+
+```text
+PROGRESS:42 Downloading MyApp (12.5 / 30.0 MB)
+```
+
+## Minimal Example
 
 ```bash
 #!/usr/bin/env bash
+# Check and update MyApp from GitHub Releases
 set -euo pipefail
+
 case "${1:-}" in
   check)
-    cur=$(myapp --version | grep -oE '[0-9.]+' | head -n1)
-    latest=$(curl -sSI https://github.com/org/myapp/releases/latest | grep -i '^location:' | sed -E 's|.*/tag/v?([^[:space:]]+).*|\1|')
-    printf '{"name":"MyApp","installed":"%s","latest":"%s","detail":"~/Applications/MyApp"}\n' "$cur" "$latest"
+    command -v myapp >/dev/null 2>&1 || { echo "[]"; exit 0; }
+    cur=$(myapp --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)
+    latest=$(curl -fsSI --max-time 10 https://github.com/org/myapp/releases/latest \
+      | grep -i '^location:' | sed -E 's|.*/tag/v?([^[:space:]\r]+).*|\1|' | head -n1)
+    printf '{"id":"myapp","name":"MyApp","installed":"%s","latest":"%s","detail":"~/.local/bin/myapp"}\n' "$cur" "$latest"
     ;;
   update)
-    echo "Đang cập nhật MyApp..."
-    # lệnh tải & thay thế tại chỗ của bạn
+    echo "PROGRESS:20 Downloading MyApp..."
+    # Download and atomically replace binary here
+    echo "PROGRESS:100 MyApp updated"
+    ;;
+  *)
+    echo "Usage: $0 check | update" >&2
+    exit 1
     ;;
 esac
 ```
