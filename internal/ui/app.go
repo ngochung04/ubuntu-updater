@@ -119,7 +119,7 @@ func Run(mgr *sources.Manager, version string) int {
 		}
 		a.buildUI()
 		C.ui_window_present(a.win)
-		a.startScan()
+		a.startFullScan()
 	}))
 	code := int(C.ui_app_run(a.gtkApp))
 	if a.restartAfterExit {
@@ -733,6 +733,9 @@ func (a *App) startFullScan() {
 	}
 	a.clearLog()
 	a.setBusy(true, "Đang làm mới kho APT...")
+	if len(a.report.Items) == 0 {
+		a.renderScanningPlaceholder()
+	}
 
 	go func() {
 		if err := a.mgr.RefreshAPT(context.Background(), a.promptSudoPassword, a.appendLog); err != nil {

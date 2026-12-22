@@ -11,8 +11,7 @@ Check and update APT packages, Snaps, firmware, standalone CLI tools, global dev
 
 ## Features
 
-- **Unified Parallel Scanning:** Scans all installed sources concurrently in a few seconds with no password prompt on startup.
-- **Full Refresh on Demand:** Press `Ctrl+R` (or click **Kiểm tra cập nhật**) to refresh APT metadata and re-scan every source.
+- **Unified Full Startup Scan:** Refreshes APT metadata and scans all installed sources concurrently on launch (gracefully continuing with cached APT data if sudo/pkexec is cancelled). Press `Ctrl+R` (or click **Kiểm tra cập nhật**) to run a full refresh anytime.
 - **Smart Privilege Handling:** Automatically uses `/usr/local/sbin/safe-apt` when installed and falls back to standard `pkexec apt-get` on any Ubuntu machine; batches root operations cleanly.
 - **Favorites & Selective Updates:** Star frequently updated apps for quick batch updates; nothing is pre-selected by default.
 - **Live Progress & Log Drawer:** Displays percentage progress bars for downloads and APT installs alongside a collapsible live output drawer.

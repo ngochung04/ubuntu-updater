@@ -330,3 +330,65 @@ func TestCLIConfigMergeAndParsers(t *testing.T) {
 		t.Fatal("helper without update command or GitHub URL should not be discovered")
 	}
 }
+
+func TestEnsureDefaultScriptsUpgradesUnmodifiedOnly(t *testing.T) {
+	for name, set := range knownLegacyDefaultHashes {
+		for h := range set {
+			if len(h) != 64 {
+				t.Errorf("legacy hash for %s has invalid length %d: %q", name, len(h), h)
+			}
+		}
+	}
+
+	dir := t.TempDir()
+	if err := EnsureDefaultScripts(dir); err != nil {
+		t.Fatalf("initial EnsureDefaultScripts: %v", err)
+	}
+
+	// Simulate an unmodified older antigravity.sh tracked by .defaults.sha256 (disabled 0644).
+	oldContent := []byte("#!/usr/bin/env bash\n# old bundled version\n")
+	agPath := filepath.Join(dir, "antigravity.sh")
+	if err := os.WriteFile(agPath, oldContent, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(agPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hashes := loadDefaultHashes(dir)
+	hashes["antigravity.sh"] = sha256Hex(oldContent)
+	saveDefaultHashes(dir, hashes)
+
+	// Simulate a user-customized jetbrains.sh (hash does not match recorded default).
+	jbPath := filepath.Join(dir, "jetbrains.sh")
+	if err := os.WriteFile(jbPath, []byte("#!/usr/bin/env bash\n# my custom edit\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a user-deleted local-deb.sh (should stay deleted on startup EnsureDefaultScripts).
+	ldPath := filepath.Join(dir, "local-deb.sh")
+	_ = os.Remove(ldPath)
+
+	if err := EnsureDefaultScripts(dir); err != nil {
+		t.Fatalf("upgrade EnsureDefaultScripts: %v", err)
+	}
+
+	// 1. Unmodified antigravity.sh must be upgraded to latest bundled version and keep 0644 mode.
+	agNew, _ := os.ReadFile(agPath)
+	if !strings.Contains(string(agNew), "antigravity-app") {
+		t.Fatal("expected unmodified antigravity.sh to be upgraded to latest bundled version")
+	}
+	if info, err := os.Stat(agPath); err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("expected disabled mode 0644 preserved, got %v err=%v", info.Mode().Perm(), err)
+	}
+
+	// 2. User-edited jetbrains.sh must remain untouched.
+	jbRaw, _ := os.ReadFile(jbPath)
+	if !strings.Contains(string(jbRaw), "# my custom edit") {
+		t.Fatal("user-edited jetbrains.sh must not be overwritten")
+	}
+
+	// 3. Deleted local-deb.sh must not be recreated on startup.
+	if _, err := os.Stat(ldPath); !os.IsNotExist(err) {
+		t.Fatal("deleted local-deb.sh should not be recreated on startup")
+	}
+}
