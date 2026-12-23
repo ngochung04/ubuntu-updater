@@ -38,6 +38,7 @@ GtkWidget *ui_label_new(const char *text);
 void ui_label_set_text(GtkWidget *lbl, const char *text);
 void ui_label_set_ellipsize_end(GtkWidget *lbl);
 void ui_label_set_xalign(GtkWidget *lbl, float xalign);
+void ui_label_set_wrap(GtkWidget *lbl);
 
 GtkWidget *ui_button_new(const char *label);
 GtkWidget *ui_button_new_empty(void);

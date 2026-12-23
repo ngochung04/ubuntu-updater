@@ -196,6 +196,11 @@ void ui_label_set_xalign(GtkWidget *lbl, float xalign) {
     gtk_label_set_xalign(GTK_LABEL(lbl), xalign);
 }
 
+void ui_label_set_wrap(GtkWidget *lbl) {
+    gtk_label_set_wrap(GTK_LABEL(lbl), TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(lbl), PANGO_WRAP_WORD_CHAR);
+}
+
 GtkWidget *ui_button_new(const char *label) {
     return gtk_button_new_with_label(label);
 }

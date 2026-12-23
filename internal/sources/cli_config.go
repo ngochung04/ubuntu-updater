@@ -28,6 +28,7 @@ type CLIConfig struct {
 	PyPI        string   `json:"pypi,omitempty"`
 	CheckCmd    string   `json:"check_cmd,omitempty"`
 	UpdateCmd   string   `json:"update,omitempty"`
+	RemoveCmd   string   `json:"remove,omitempty"`
 	NeedsRoot   bool     `json:"needs_root,omitempty"`
 	Disabled    bool     `json:"disabled,omitempty"`
 }
@@ -92,6 +93,7 @@ func ParseCLIConfigJSON(raw []byte) ([]CLIConfig, error) {
 		c.PyPI = strings.TrimSpace(c.PyPI)
 		c.CheckCmd = strings.TrimSpace(c.CheckCmd)
 		c.UpdateCmd = strings.TrimSpace(c.UpdateCmd)
+		c.RemoveCmd = strings.TrimSpace(c.RemoveCmd)
 		out = append(out, c)
 	}
 	return out, nil
@@ -170,6 +172,9 @@ const CLIConfigGuide = `CẤU TRÚC ~/.config/updeck/clis.json (mảng JSON các
    - "check_cmd": lệnh check riêng (vd: "cua-driver check-update", "omo update --dry-run")
    - (bỏ trống): hiện ở mục Thủ công nếu có "update"
 • "update": lệnh cập nhật (vd: "deno upgrade", "cua-driver update --apply").
+• "remove": lệnh gỡ cài đặt cho nút Xóa (bỏ trống: chỉ xóa file chạy).
+  Ghi đè CLI mặc định phải chép đủ cả "github", "update"...; lệnh chạy quyền root
+  dùng đường dẫn tuyệt đối (~ là /root) và cần "needs_root": true nếu không có "update".
 • "disabled": true — tắt/ẩn một CLI trong danh sách mặc định (vd: rustup, bun, uv...).`
 
 var (

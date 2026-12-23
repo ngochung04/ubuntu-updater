@@ -279,6 +279,7 @@ func (s *CLIToolsSource) checkConfiguredCLI(ctx context.Context, cfg CLIConfig, 
 		"tool":       cfg.Bin,
 		"bin_path":   binPath,
 		"update_cmd": cfg.UpdateCmd,
+		"remove_cmd": cfg.RemoveCmd,
 	}
 	if needsRoot && cfg.UpdateCmd != "" {
 		meta["root_cmd"] = cfg.UpdateCmd

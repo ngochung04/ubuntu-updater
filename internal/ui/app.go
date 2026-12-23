@@ -1191,6 +1191,8 @@ func (a *App) buildRow(it model.AppItem, isLast bool) *C.GtkWidget {
 		C.ui_box_append(row, btn)
 	}
 
+	C.ui_box_append(row, a.buildRemoveButton(it))
+
 	return row
 }
 

@@ -101,7 +101,8 @@ Instead of hardcoding machine-specific CLIs in Go, Updeck merges its built-in co
     "bin": "deno",
     "name": "Deno",
     "github": "denoland/deno",
-    "update": "deno upgrade"
+    "update": "deno upgrade",
+    "remove": "rm -rf ~/.deno"
   },
   {
     "bin": "cua-driver",
@@ -116,6 +117,10 @@ Instead of hardcoding machine-specific CLIs in Go, Updeck merges its built-in co
 ```
 
 Supported version check fields: `"github"` (`owner/repo`), `"npm"`, `"pypi"`, `"check_cmd"`, or leave empty for manual update commands. Set `"disabled": true` to hide any built-in entry.
+
+### Uninstalling
+
+Each removable row has a **Xóa** button that shows the exact command and asks before running it. APT and `.deb` packages use `safe-apt remove` (or `apt-get remove`), keeping configuration; Snap and bun/npm/pipx/uv packages use their own uninstall. For a CLI, set `"remove"` to its uninstall command; without it only the binary file is deleted (`ollama` and `bun` require `"remove"`). An entry replaces the built-in one completely, so repeat its `"github"`, `"update"` and other fields. A command that runs as root needs absolute paths (`~` is `/root`), and `"needs_root": true` if the entry has no `"update"`. Firmware, the system package bundle and drop-in script apps other than `local-deb` have no button.
 
 ## Custom Update Scripts
 
